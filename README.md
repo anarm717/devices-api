@@ -145,6 +145,13 @@ of lines).
 | `DeviceControllerTest`      | `@WebMvcTest`: status codes, validation, problem-detail bodies  |
 | `DeviceApiIntegrationTest`  | Full app on real PostgreSQL: lifecycle, filters, paging, locking |
 
+### Continuous integration
+
+`.github/workflows/ci.yml` runs on every push and pull request: `./gradlew check`
+(all tests including Testcontainers, plus the coverage gate) and a build of the
+container image. Actions are pinned to commit SHAs, the token is read-only, and the
+Gradle wrapper checksum is verified.
+
 ## Design decisions
 
 **Rules live in the entity.** `Device.update()` and `Device.ensureDeletable()` enforce
@@ -242,5 +249,5 @@ src/main/resources
   Hibernate Envers.
 - **Soft delete**, if deleted devices must stay traceable.
 - **Rate limiting**, metrics export (Prometheus) and distributed tracing.
-- **CI pipeline** that runs `./gradlew check`, builds and scans the image, and
-  publishes it.
+- **Release pipeline:** scan the image for vulnerabilities, sign it and publish it to a
+  registry; CI currently only builds it.
