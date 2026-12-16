@@ -15,14 +15,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Device aggregate. The business rules live here rather than in the service so that
- * they hold no matter which code path changes a device:
- * <ul>
- *   <li>the creation time is set once and never changes (no setter, and the column is
- *       {@code updatable = false} so even a stray JPQL update cannot touch it);</li>
- *   <li>name and brand cannot change while the device is in use;</li>
- *   <li>a device in use cannot be deleted.</li>
- * </ul>
+ * Device entity. The business rules live here, not in the service, so every caller gets them.
  */
 @Entity
 @Table(name = "devices")
@@ -45,7 +38,7 @@ public class Device {
     @Column(name = "creation_time", nullable = false, updatable = false)
     private Instant creationTime;
 
-    /** Optimistic locking: two concurrent updates cannot silently overwrite each other. */
+    /** Optimistic locking against lost updates. */
     @Version
     private Long version;
 
@@ -61,16 +54,8 @@ public class Device {
     }
 
     /**
-     * Applies a change. A {@code null} argument means "keep the current value", which
-     * serves both full (PUT) and partial (PATCH) updates.
-     * <p>
-     * The in-use rule is checked against the state <em>before</em> the change: a device
-     * that is in use cannot be renamed in the same request that releases it, while a
-     * device can be renamed in the request that puts it into use. Sending the current
-     * name or brand again is not a change and is allowed, so a PUT that only flips the
-     * state of an in-use device works.
-     *
-     * @throws DeviceInUseException if the device is in use and name or brand would change
+     * A {@code null} argument keeps the current value. The in-use rule is checked against
+     * the state before this change; resending the current name or brand is not a change.
      */
     public void update(String newName, String newBrand, DeviceState newState) {
         boolean nameChanges = newName != null && !newName.equals(name);
@@ -91,9 +76,6 @@ public class Device {
         }
     }
 
-    /**
-     * @throws DeviceInUseException if the device is in use
-     */
     public void ensureDeletable() {
         if (state == DeviceState.IN_USE) {
             throw new DeviceInUseException("Device " + id + " is in use and cannot be deleted");

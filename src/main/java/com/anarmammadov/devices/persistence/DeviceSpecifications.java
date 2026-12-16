@@ -7,9 +7,7 @@ import org.springframework.data.jpa.domain.Specification;
 import java.util.Locale;
 
 /**
- * Composable filters for the device list. A filter that is not given adds no condition,
- * so one query serves "all", "by brand", "by state" and "by brand and state" without
- * {@code :param IS NULL} tricks in JPQL.
+ * Optional filters for the device list; a filter that is not given adds no condition.
  */
 public final class DeviceSpecifications {
 

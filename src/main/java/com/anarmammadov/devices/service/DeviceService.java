@@ -16,14 +16,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 /**
- * Use cases for devices. Business rules are enforced by {@link Device}; this class loads,
- * applies and stores within one transaction.
- * <p>
- * Concurrency: every write goes through the entity's {@code @Version}, so if two requests
- * change (or one deletes) the same device at the same time, the later commit fails with
- * an optimistic locking error instead of overwriting the first. This also closes the
- * check-then-act gap in delete: a device cannot become in use between the in-use check
- * and the DELETE without the delete failing.
+ * Runs each use case in one transaction; the rules themselves are in {@link Device}.
  */
 @Service
 @Transactional(readOnly = true)
@@ -37,12 +30,10 @@ public class DeviceService {
         this.clock = clock;
     }
 
-    /** Creates a device; a missing state defaults to {@link DeviceState#AVAILABLE}. */
     @Transactional
     public Device create(String name, String brand, DeviceState state) {
         DeviceState initialState = state != null ? state : DeviceState.AVAILABLE;
-        // PostgreSQL stores microseconds. Truncating here makes the response to POST show
-        // the same creation time that every later GET returns.
+        // Match PostgreSQL precision so POST returns the same value as later reads.
         Instant creationTime = clock.instant().truncatedTo(ChronoUnit.MICROS);
         return repository.save(new Device(name, brand, initialState, creationTime));
     }
@@ -51,21 +42,16 @@ public class DeviceService {
         return repository.findById(id).orElseThrow(() -> new DeviceNotFoundException(id));
     }
 
-    /** Lists devices, optionally filtered by brand (case-insensitive) and/or state. */
     public Page<Device> list(String brand, DeviceState state, Pageable pageable) {
         return repository.findAll(DeviceSpecifications.withFilter(brand, state), pageable);
     }
 
-    /**
-     * Updates a device. {@code null} arguments keep the current value, so the same
-     * method serves full (PUT) and partial (PATCH) updates.
-     */
+    /** Serves both PUT and PATCH: {@code null} keeps the current value. */
     @Transactional
     public Device update(UUID id, String name, String brand, DeviceState state) {
         Device device = get(id);
         device.update(name, brand, state);
-        // Flush inside the transaction so the returned version is the stored one and
-        // an optimistic locking conflict surfaces here, not after the response is built.
+        // Flush now so a version conflict fails here, before the response is built.
         return repository.saveAndFlush(device);
     }
 

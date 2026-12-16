@@ -63,10 +63,7 @@ public class DeviceController {
         return DeviceResponse.from(service.get(id));
     }
 
-    /**
-     * One collection endpoint serves "fetch all", "fetch by brand" and "fetch by state";
-     * the filters can also be combined.
-     */
+    /** Covers fetch all, by brand and by state; the filters can be combined. */
     @Operation(summary = "Fetch devices",
             description = "All devices, or filtered by brand (case-insensitive) and/or state. Paged; default sort creationTime,desc.")
     @ApiResponse(responseCode = "200", description = "A page of devices")

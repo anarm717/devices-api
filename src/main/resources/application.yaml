@@ -6,7 +6,7 @@ spring:
     username: ${DB_USERNAME:devices}
     password: ${DB_PASSWORD:devices}
   jpa:
-    # The schema is owned by Flyway; Hibernate only checks that the mapping matches it.
+    # Flyway owns the schema; Hibernate only validates it.
     hibernate:
       ddl-auto: validate
     open-in-view: false
@@ -14,7 +14,7 @@ spring:
     enabled: true
   jackson:
     deserialization:
-      # Reject fields the API does not accept (e.g. creationTime) instead of ignoring them.
+      # Reject unknown fields such as creationTime instead of ignoring them.
       fail-on-unknown-properties: true
   data:
     web:

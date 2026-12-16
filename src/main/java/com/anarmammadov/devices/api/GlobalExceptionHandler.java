@@ -20,9 +20,7 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /**
- * Maps errors to RFC 9457 problem details ({@code application/problem+json}).
- * Framework errors (malformed JSON, bad parameter types, unsupported methods) are
- * handled by the {@link ResponseEntityExceptionHandler} base class.
+ * Maps errors to RFC 9457 problem details. Framework errors are handled by the base class.
  */
 @RestControllerAdvice
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
@@ -49,7 +47,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return problem(HttpStatus.BAD_REQUEST, "Invalid sort property", ex.getMessage());
     }
 
-    /** Adds the failing fields to the problem, e.g. {@code "errors": {"name": "must not be blank"}}. */
+    /** Adds the failing fields, e.g. {@code "errors": {"name": "must not be blank"}}. */
     @Override
     protected ResponseEntity<Object> handleMethodArgumentNotValid(
             MethodArgumentNotValidException ex, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
@@ -61,11 +59,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return handleExceptionInternal(ex, body, headers, status, request);
     }
 
-    /**
-     * Malformed JSON, a wrong enum value, or an unknown field. Unknown fields are rejected
-     * on purpose: a client that sends {@code creationTime} gets a clear error rather than
-     * having it silently ignored.
-     */
+    /** Malformed JSON, a wrong enum value or an unknown field such as {@code creationTime}. */
     @Override
     protected ResponseEntity<Object> handleHttpMessageNotReadable(
             HttpMessageNotReadableException ex, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
@@ -76,7 +70,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     private static String readableCause(HttpMessageNotReadableException ex) {
         Throwable cause = ex.getMostSpecificCause();
         String message = cause.getMessage() == null ? "" : cause.getMessage();
-        // Jackson messages can echo large parts of the payload; keep the first line only.
+        // Jackson messages can echo the payload; keep the first line only.
         int newline = message.indexOf('\n');
         return newline > 0 ? message.substring(0, newline) : message;
     }

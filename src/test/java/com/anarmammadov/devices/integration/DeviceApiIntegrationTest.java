@@ -30,11 +30,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/**
- * End-to-end tests against a real PostgreSQL started by Testcontainers. The schema comes
- * from the Flyway migration and Hibernate validates it, so this also proves that the
- * migration and the entity mapping agree.
- */
+/** End-to-end tests on a real PostgreSQL; also checks that the Flyway schema matches the entity. */
 @SpringBootTest
 @AutoConfigureMockMvc
 @Testcontainers
