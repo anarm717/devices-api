@@ -11,6 +11,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 /**
@@ -39,7 +41,10 @@ public class DeviceService {
     @Transactional
     public Device create(String name, String brand, DeviceState state) {
         DeviceState initialState = state != null ? state : DeviceState.AVAILABLE;
-        return repository.save(new Device(name, brand, initialState, clock.instant()));
+        // PostgreSQL stores microseconds. Truncating here makes the response to POST show
+        // the same creation time that every later GET returns.
+        Instant creationTime = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        return repository.save(new Device(name, brand, initialState, creationTime));
     }
 
     public Device get(UUID id) {

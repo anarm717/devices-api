@@ -51,6 +51,16 @@ class DeviceServiceTest {
     }
 
     @Test
+    void createTruncatesCreationTimeToDatabasePrecision() {
+        Instant withNanos = Instant.parse("2026-12-16T12:00:00.123456789Z");
+        service = new DeviceService(repository, Clock.fixed(withNanos, ZoneOffset.UTC));
+        when(repository.save(any(Device.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        assertThat(service.create("Pixel 9", "Google", null).getCreationTime())
+                .isEqualTo(Instant.parse("2026-12-16T12:00:00.123456Z"));
+    }
+
+    @Test
     void createKeepsGivenState() {
         when(repository.save(any(Device.class))).thenAnswer(inv -> inv.getArgument(0));
 

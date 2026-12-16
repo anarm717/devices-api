@@ -97,8 +97,15 @@ class DeviceApiIntegrationTest {
 
     @Test
     void creationTimeIsNotChangedByUpdatesAndIsStoredInDatabase() throws Exception {
-        String id = create("Pixel 9", "Google", DeviceState.AVAILABLE);
+        String createResponse = mvc.perform(post("/api/v1/devices").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Pixel 9", "brand": "Google"}"""))
+                .andReturn().getResponse().getContentAsString();
+        String id = JsonPath.read(createResponse, "$.id");
         Instant stored = repository.findById(UUID.fromString(id)).orElseThrow().getCreationTime();
+        assertThat(Instant.parse(JsonPath.read(createResponse, "$.creationTime")))
+                .as("POST returns the creation time exactly as stored")
+                .isEqualTo(stored);
 
         mvc.perform(patch("/api/v1/devices/{id}", id).contentType(MediaType.APPLICATION_JSON)
                         .content("""
