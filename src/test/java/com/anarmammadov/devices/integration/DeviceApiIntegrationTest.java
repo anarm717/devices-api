@@ -1,0 +1,160 @@
+package com.anarmammadov.devices.integration;
+
+import com.anarmammadov.devices.domain.Device;
+import com.anarmammadov.devices.domain.DeviceState;
+import com.anarmammadov.devices.persistence.DeviceRepository;
+import com.jayway.jsonpath.JsonPath;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+import java.time.Instant;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * End-to-end tests against a real PostgreSQL started by Testcontainers. The schema comes
+ * from the Flyway migration and Hibernate validates it, so this also proves that the
+ * migration and the entity mapping agree.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Testcontainers
+class DeviceApiIntegrationTest {
+
+    @Container
+    @ServiceConnection
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
+
+    @Autowired
+    private MockMvc mvc;
+
+    @Autowired
+    private DeviceRepository repository;
+
+    @BeforeEach
+    void cleanDatabase() {
+        repository.deleteAll();
+    }
+
+    private String create(String name, String brand, DeviceState state) throws Exception {
+        String body = mvc.perform(post("/api/v1/devices").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "%s", "brand": "%s", "state": "%s"}""".formatted(name, brand, state)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return JsonPath.read(body, "$.id");
+    }
+
+    @Test
+    void fullLifecycle() throws Exception {
+        String id = create("Pixel 9", "Google", DeviceState.AVAILABLE);
+        String creationTime = JsonPath.read(
+                mvc.perform(get("/api/v1/devices/{id}", id)).andReturn().getResponse().getContentAsString(),
+                "$.creationTime");
+
+        mvc.perform(put("/api/v1/devices/{id}", id).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Pixel 9 Pro", "brand": "Google", "state": "IN_USE"}"""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Pixel 9 Pro"))
+                .andExpect(jsonPath("$.creationTime").value(creationTime));
+
+        // In use: rename and delete are refused, a state change is allowed.
+        mvc.perform(patch("/api/v1/devices/{id}", id).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"brand": "Samsung"}"""))
+                .andExpect(status().isConflict());
+        mvc.perform(delete("/api/v1/devices/{id}", id)).andExpect(status().isConflict());
+        mvc.perform(patch("/api/v1/devices/{id}", id).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"state": "AVAILABLE"}"""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.state").value("AVAILABLE"))
+                .andExpect(jsonPath("$.brand").value("Google"));
+
+        mvc.perform(delete("/api/v1/devices/{id}", id)).andExpect(status().isNoContent());
+        mvc.perform(get("/api/v1/devices/{id}", id)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void creationTimeIsNotChangedByUpdatesAndIsStoredInDatabase() throws Exception {
+        String id = create("Pixel 9", "Google", DeviceState.AVAILABLE);
+        Instant stored = repository.findById(UUID.fromString(id)).orElseThrow().getCreationTime();
+
+        mvc.perform(patch("/api/v1/devices/{id}", id).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"creationTime": "2000-01-01T00:00:00Z"}"""))
+                .andExpect(status().isBadRequest());
+        mvc.perform(patch("/api/v1/devices/{id}", id).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Renamed", "state": "INACTIVE"}"""))
+                .andExpect(status().isOk());
+
+        assertThat(repository.findById(UUID.fromString(id)).orElseThrow().getCreationTime()).isEqualTo(stored);
+    }
+
+    @Test
+    void filtersByBrandCaseInsensitivelyAndByState() throws Exception {
+        create("Pixel 9", "Google", DeviceState.AVAILABLE);
+        create("Pixel 8", "Google", DeviceState.IN_USE);
+        create("Galaxy S25", "Samsung", DeviceState.AVAILABLE);
+
+        mvc.perform(get("/api/v1/devices"))
+                .andExpect(jsonPath("$.page.totalElements").value(3));
+        mvc.perform(get("/api/v1/devices").param("brand", "google"))
+                .andExpect(jsonPath("$.page.totalElements").value(2));
+        mvc.perform(get("/api/v1/devices").param("state", "AVAILABLE"))
+                .andExpect(jsonPath("$.page.totalElements").value(2));
+        mvc.perform(get("/api/v1/devices").param("brand", "GOOGLE").param("state", "IN_USE"))
+                .andExpect(jsonPath("$.page.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].name").value("Pixel 8"));
+    }
+
+    @Test
+    void paginatesAndSorts() throws Exception {
+        for (int i = 0; i < 5; i++) {
+            create("Device " + i, "Acme", DeviceState.AVAILABLE);
+        }
+
+        mvc.perform(get("/api/v1/devices").param("size", "2").param("page", "1").param("sort", "name,asc"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(2))
+                .andExpect(jsonPath("$.content[0].name").value("Device 2"))
+                .andExpect(jsonPath("$.page.totalPages").value(3));
+        mvc.perform(get("/api/v1/devices").param("sort", "doesNotExist"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void staleWriteIsRejectedByOptimisticLocking() throws Exception {
+        UUID id = UUID.fromString(create("Pixel 9", "Google", DeviceState.AVAILABLE));
+        Device stale = repository.findById(id).orElseThrow();
+
+        mvc.perform(patch("/api/v1/devices/{id}", id).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Changed by another request"}"""))
+                .andExpect(status().isOk());
+
+        stale.update("Lost update", null, null);
+        assertThatThrownBy(() -> repository.save(stale)).isInstanceOf(OptimisticLockingFailureException.class);
+    }
+}
