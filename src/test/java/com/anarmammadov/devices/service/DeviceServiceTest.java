@@ -4,12 +4,14 @@ import com.anarmammadov.devices.domain.Device;
 import com.anarmammadov.devices.domain.DeviceInUseException;
 import com.anarmammadov.devices.domain.DeviceNotFoundException;
 import com.anarmammadov.devices.domain.DeviceState;
+import com.anarmammadov.devices.domain.VersionMismatchException;
 import com.anarmammadov.devices.persistence.DeviceRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -81,7 +83,7 @@ class DeviceServiceTest {
         when(repository.findById(ID)).thenReturn(Optional.of(device));
         when(repository.saveAndFlush(device)).thenReturn(device);
 
-        Device updated = service.update(ID, "Pixel 10", null, null);
+        Device updated = service.update(ID, null, "Pixel 10", null, null);
 
         assertThat(updated.getName()).isEqualTo("Pixel 10");
         verify(repository).saveAndFlush(device);
@@ -92,7 +94,7 @@ class DeviceServiceTest {
         Device device = new Device("Pixel 9", "Google", DeviceState.IN_USE, NOW);
         when(repository.findById(ID)).thenReturn(Optional.of(device));
 
-        assertThatThrownBy(() -> service.update(ID, "Pixel 10", null, null))
+        assertThatThrownBy(() -> service.update(ID, null, "Pixel 10", null, null))
                 .isInstanceOf(DeviceInUseException.class);
         verify(repository, never()).saveAndFlush(any());
     }
@@ -101,8 +103,39 @@ class DeviceServiceTest {
     void updateThrowsWhenMissing() {
         when(repository.findById(ID)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.update(ID, "x", null, null))
+        assertThatThrownBy(() -> service.update(ID, null, "x", null, null))
                 .isInstanceOf(DeviceNotFoundException.class);
+    }
+
+    @Test
+    void updateWithMatchingVersionSucceeds() {
+        Device device = new Device("Pixel 9", "Google", DeviceState.AVAILABLE, NOW);
+        ReflectionTestUtils.setField(device, "version", 3L);
+        when(repository.findById(ID)).thenReturn(Optional.of(device));
+        when(repository.saveAndFlush(device)).thenReturn(device);
+
+        assertThat(service.update(ID, 3L, "Pixel 10", null, null).getName()).isEqualTo("Pixel 10");
+    }
+
+    @Test
+    void updateWithStaleVersionIsRejected() {
+        Device device = new Device("Pixel 9", "Google", DeviceState.AVAILABLE, NOW);
+        ReflectionTestUtils.setField(device, "version", 3L);
+        when(repository.findById(ID)).thenReturn(Optional.of(device));
+
+        assertThatThrownBy(() -> service.update(ID, 2L, "Pixel 10", null, null))
+                .isInstanceOf(VersionMismatchException.class);
+        assertThat(device.getName()).isEqualTo("Pixel 9");
+    }
+
+    @Test
+    void deleteWithStaleVersionIsRejected() {
+        Device device = new Device("Pixel 9", "Google", DeviceState.AVAILABLE, NOW);
+        ReflectionTestUtils.setField(device, "version", 3L);
+        when(repository.findById(ID)).thenReturn(Optional.of(device));
+
+        assertThatThrownBy(() -> service.delete(ID, 2L)).isInstanceOf(VersionMismatchException.class);
+        verify(repository, never()).delete(any(Device.class));
     }
 
     @Test
@@ -110,7 +143,7 @@ class DeviceServiceTest {
         Device device = new Device("Pixel 9", "Google", DeviceState.INACTIVE, NOW);
         when(repository.findById(ID)).thenReturn(Optional.of(device));
 
-        service.delete(ID);
+        service.delete(ID, null);
 
         verify(repository).delete(device);
     }
@@ -120,7 +153,7 @@ class DeviceServiceTest {
         Device device = new Device("Pixel 9", "Google", DeviceState.IN_USE, NOW);
         when(repository.findById(ID)).thenReturn(Optional.of(device));
 
-        assertThatThrownBy(() -> service.delete(ID)).isInstanceOf(DeviceInUseException.class);
+        assertThatThrownBy(() -> service.delete(ID, null)).isInstanceOf(DeviceInUseException.class);
         verify(repository, never()).delete(any(Device.class));
     }
 
@@ -128,6 +161,6 @@ class DeviceServiceTest {
     void deleteThrowsWhenMissing() {
         when(repository.findById(ID)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.delete(ID)).isInstanceOf(DeviceNotFoundException.class);
+        assertThatThrownBy(() -> service.delete(ID, null)).isInstanceOf(DeviceNotFoundException.class);
     }
 }

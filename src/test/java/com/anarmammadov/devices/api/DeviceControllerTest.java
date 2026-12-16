@@ -4,6 +4,7 @@ import com.anarmammadov.devices.domain.Device;
 import com.anarmammadov.devices.domain.DeviceInUseException;
 import com.anarmammadov.devices.domain.DeviceNotFoundException;
 import com.anarmammadov.devices.domain.DeviceState;
+import com.anarmammadov.devices.domain.VersionMismatchException;
 import com.anarmammadov.devices.service.DeviceService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -12,6 +13,7 @@ import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -53,6 +55,7 @@ class DeviceControllerTest {
     private static Device device(DeviceState state) {
         Device device = new Device("Pixel 9", "Google", state, CREATED);
         ReflectionTestUtils.setField(device, "id", ID);
+        ReflectionTestUtils.setField(device, "version", 3L);
         return device;
     }
 
@@ -111,6 +114,47 @@ class DeviceControllerTest {
     }
 
     @Test
+    void getReturnsVersionAsETag() throws Exception {
+        when(service.get(ID)).thenReturn(device(DeviceState.AVAILABLE));
+
+        mvc.perform(get("/api/v1/devices/{id}", ID))
+                .andExpect(header().string(HttpHeaders.ETAG, "\"3\""));
+    }
+
+    @Test
+    void patchPassesIfMatchVersionToService() throws Exception {
+        when(service.update(ID, 3L, "Pixel 10", null, null)).thenReturn(device(DeviceState.AVAILABLE));
+
+        mvc.perform(patch("/api/v1/devices/{id}", ID).header(HttpHeaders.IF_MATCH, "\"3\"")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Pixel 10"}"""))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ETAG, "\"3\""));
+    }
+
+    @Test
+    void staleIfMatchReturns412() throws Exception {
+        when(service.update(ID, 2L, "Pixel 10", null, null)).thenThrow(new VersionMismatchException(ID));
+
+        mvc.perform(patch("/api/v1/devices/{id}", ID).header(HttpHeaders.IF_MATCH, "\"2\"")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Pixel 10"}"""))
+                .andExpect(status().isPreconditionFailed())
+                .andExpect(jsonPath("$.title").value("Version mismatch"));
+    }
+
+    @Test
+    void weakOrMalformedIfMatchNeverMatches() throws Exception {
+        for (String value : new String[] {"W/\"3\"", "3", "\"abc\""}) {
+            mvc.perform(delete("/api/v1/devices/{id}", ID).header(HttpHeaders.IF_MATCH, value))
+                    .andExpect(status().isPreconditionFailed());
+        }
+        verifyNoInteractions(service);
+    }
+
+    @Test
     void getMissingReturns404Problem() throws Exception {
         when(service.get(ID)).thenThrow(new DeviceNotFoundException(ID));
 
@@ -154,7 +198,7 @@ class DeviceControllerTest {
 
     @Test
     void putUpdatesDevice() throws Exception {
-        when(service.update(ID, "Pixel 9", "Google", DeviceState.INACTIVE)).thenReturn(device(DeviceState.INACTIVE));
+        when(service.update(ID, null, "Pixel 9", "Google", DeviceState.INACTIVE)).thenReturn(device(DeviceState.INACTIVE));
 
         mvc.perform(put("/api/v1/devices/{id}", ID).contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -165,13 +209,13 @@ class DeviceControllerTest {
 
     @Test
     void patchPassesOnlyGivenFields() throws Exception {
-        when(service.update(ID, null, null, DeviceState.INACTIVE)).thenReturn(device(DeviceState.INACTIVE));
+        when(service.update(ID, null, null, null, DeviceState.INACTIVE)).thenReturn(device(DeviceState.INACTIVE));
 
         mvc.perform(patch("/api/v1/devices/{id}", ID).contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"state": "INACTIVE"}"""))
                 .andExpect(status().isOk());
-        verify(service).update(eq(ID), isNull(), isNull(), eq(DeviceState.INACTIVE));
+        verify(service).update(eq(ID), isNull(), isNull(), isNull(), eq(DeviceState.INACTIVE));
     }
 
     @Test
@@ -185,7 +229,7 @@ class DeviceControllerTest {
 
     @Test
     void patchOfInUseDeviceReturns409() throws Exception {
-        when(service.update(ID, "Pixel 10", null, null)).thenThrow(new DeviceInUseException("in use"));
+        when(service.update(ID, null, "Pixel 10", null, null)).thenThrow(new DeviceInUseException("in use"));
 
         mvc.perform(patch("/api/v1/devices/{id}", ID).contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -196,7 +240,7 @@ class DeviceControllerTest {
 
     @Test
     void concurrentModificationReturns409() throws Exception {
-        when(service.update(ID, "Pixel 10", null, null))
+        when(service.update(ID, null, "Pixel 10", null, null))
                 .thenThrow(new OptimisticLockingFailureException("stale"));
 
         mvc.perform(patch("/api/v1/devices/{id}", ID).contentType(MediaType.APPLICATION_JSON)
@@ -209,12 +253,12 @@ class DeviceControllerTest {
     @Test
     void deleteReturns204() throws Exception {
         mvc.perform(delete("/api/v1/devices/{id}", ID)).andExpect(status().isNoContent());
-        verify(service).delete(ID);
+        verify(service).delete(ID, null);
     }
 
     @Test
     void deleteOfInUseDeviceReturns409() throws Exception {
-        doThrow(new DeviceInUseException("in use")).when(service).delete(ID);
+        doThrow(new DeviceInUseException("in use")).when(service).delete(ID, null);
 
         mvc.perform(delete("/api/v1/devices/{id}", ID)).andExpect(status().isConflict());
     }

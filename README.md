@@ -58,9 +58,9 @@ All endpoints are under `/api/v1/devices`. Errors are returned as
 | `POST`   | `/api/v1/devices`      | Create a device                      | 201     | 400           |
 | `GET`    | `/api/v1/devices/{id}` | Fetch a single device                | 200     | 400, 404      |
 | `GET`    | `/api/v1/devices`      | Fetch all / by brand / by state      | 200     | 400           |
-| `PUT`    | `/api/v1/devices/{id}` | Full update (all fields required)    | 200     | 400, 404, 409 |
-| `PATCH`  | `/api/v1/devices/{id}` | Partial update (omitted = unchanged) | 200     | 400, 404, 409 |
-| `DELETE` | `/api/v1/devices/{id}` | Delete a device                      | 204     | 404, 409      |
+| `PUT`    | `/api/v1/devices/{id}` | Full update (all fields required)    | 200     | 400, 404, 409, 412 |
+| `PATCH`  | `/api/v1/devices/{id}` | Partial update (omitted = unchanged) | 200     | 400, 404, 409, 412 |
+| `DELETE` | `/api/v1/devices/{id}` | Delete a device                      | 204     | 404, 409, 412 |
 
 `GET /api/v1/devices` takes optional query parameters:
 
@@ -73,6 +73,19 @@ All endpoints are under `/api/v1/devices`. Errors are returned as
 | `sort`    | `sort=name,asc`  | Default `creationTime,desc`             |
 
 Filters combine: `?brand=google&state=AVAILABLE` returns available Google devices.
+
+### Conditional updates
+
+Responses for a single device carry an `ETag` with its version. Send it back in
+`If-Match` on `PUT`, `PATCH` or `DELETE` to make the change only if nobody else has
+changed the device since you read it; otherwise the API returns `412 Precondition
+Failed`. `If-Match` is optional, so clients that do not use it keep working.
+
+```bash
+curl -i localhost:8080/api/v1/devices/{id}            # ETag: "0"
+curl -i -X PATCH localhost:8080/api/v1/devices/{id} \
+  -H 'If-Match: "0"' -H 'Content-Type: application/json' -d '{"state": "IN_USE"}'
+```
 
 ### Examples
 
@@ -151,10 +164,13 @@ composable JPA Specifications. A missing filter adds no condition, so one query 
 every combination. Brand matching is case-insensitive and backed by an index on
 `LOWER(brand)`; `state` has its own index.
 
-**Optimistic locking.** `@Version` turns lost updates into a 409 "Concurrent
-modification": if two requests change the same device at once, the second fails
-instead of overwriting the first. It also closes the gap in delete, where a device
-could otherwise become `IN_USE` between the check and the `DELETE`.
+**Optimistic locking, two levels.** `@Version` turns lost updates into a 409
+"Concurrent modification": if two requests change the same device at once, the second
+fails instead of overwriting the first. It also closes the gap in delete, where a device
+could otherwise become `IN_USE` between the check and the `DELETE`. The same version is
+exposed as an `ETag`, so `If-Match` catches the slower case too: a client that read the
+device minutes ago and writes based on that read gets a 412 instead of overwriting a
+newer change.
 
 **Schema owned by Flyway.** Hibernate runs with `ddl-auto=validate`, so a mismatch
 between the entity and the table fails at startup. A `CHECK` constraint keeps `state`
@@ -197,9 +213,6 @@ src/main/resources
 
 - **Authentication and authorization**, e.g. OAuth 2.0 resource server with scopes
   per operation (read vs. write).
-- **Conditional requests:** expose `version` as an `ETag` and accept `If-Match` on
-  `PUT`/`PATCH`/`DELETE`, so clients detect conflicts across requests, not only within
-  concurrent transactions.
 - **Idempotency keys** on `POST` so a retried create does not make duplicates.
 - **Cursor (keyset) pagination** for large tables, where offset paging gets slow.
 - **Partial brand search** (`ILIKE` with a trigram index) if users need it.

@@ -2,6 +2,7 @@ package com.anarmammadov.devices.api;
 
 import com.anarmammadov.devices.domain.DeviceInUseException;
 import com.anarmammadov.devices.domain.DeviceNotFoundException;
+import com.anarmammadov.devices.domain.VersionMismatchException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.core.PropertyReferenceException;
 import org.springframework.http.HttpHeaders;
@@ -39,6 +40,12 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     ProblemDetail handleConcurrentModification(OptimisticLockingFailureException ex) {
         return problem(HttpStatus.CONFLICT, "Concurrent modification",
                 "The device was changed by another request. Fetch it again and retry.");
+    }
+
+    @ExceptionHandler(VersionMismatchException.class)
+    ProblemDetail handleVersionMismatch(VersionMismatchException ex) {
+        return problem(HttpStatus.PRECONDITION_FAILED, "Version mismatch",
+                ex.getMessage() + ". Fetch it again and retry with the new ETag.");
     }
 
     /** Unknown sort property, e.g. {@code ?sort=foo}. */

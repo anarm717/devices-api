@@ -11,6 +11,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.junit.jupiter.Container;
@@ -27,6 +28,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -145,6 +147,30 @@ class DeviceApiIntegrationTest {
                 .andExpect(jsonPath("$.page.totalPages").value(3));
         mvc.perform(get("/api/v1/devices").param("sort", "doesNotExist"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void ifMatchRejectsAWriteBasedOnAnOldRead() throws Exception {
+        String id = create("Pixel 9", "Google", DeviceState.AVAILABLE);
+        String etag = mvc.perform(get("/api/v1/devices/{id}", id))
+                .andExpect(header().string(HttpHeaders.ETAG, "\"0\""))
+                .andReturn().getResponse().getHeader(HttpHeaders.ETAG);
+
+        mvc.perform(patch("/api/v1/devices/{id}", id).header(HttpHeaders.IF_MATCH, etag)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "First writer"}"""))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ETAG, "\"1\""));
+
+        mvc.perform(patch("/api/v1/devices/{id}", id).header(HttpHeaders.IF_MATCH, etag)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Second writer"}"""))
+                .andExpect(status().isPreconditionFailed());
+        mvc.perform(delete("/api/v1/devices/{id}", id).header(HttpHeaders.IF_MATCH, etag))
+                .andExpect(status().isPreconditionFailed());
+        mvc.perform(get("/api/v1/devices/{id}", id)).andExpect(jsonPath("$.name").value("First writer"));
     }
 
     @Test

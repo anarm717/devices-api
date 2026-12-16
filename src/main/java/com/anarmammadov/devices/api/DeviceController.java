@@ -15,6 +15,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.data.web.PagedModel;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -23,6 +24,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -52,15 +54,15 @@ public class DeviceController {
                 .path("/{id}")
                 .buildAndExpand(device.getId())
                 .toUri();
-        return ResponseEntity.created(location).body(DeviceResponse.from(device));
+        return ResponseEntity.created(location).eTag(ETags.of(device)).body(DeviceResponse.from(device));
     }
 
-    @Operation(summary = "Fetch a single device")
+    @Operation(summary = "Fetch a single device", description = "The ETag header carries the version for If-Match.")
     @ApiResponse(responseCode = "200", description = "Found")
     @ApiResponse(responseCode = "404", description = "No device with this id")
     @GetMapping("/{id}")
-    public DeviceResponse get(@PathVariable UUID id) {
-        return DeviceResponse.from(service.get(id));
+    public ResponseEntity<DeviceResponse> get(@PathVariable UUID id) {
+        return withETag(service.get(id));
     }
 
     /** Covers fetch all, by brand and by state; the filters can be combined. */
@@ -80,27 +82,44 @@ public class DeviceController {
     @ApiResponse(responseCode = "200", description = "Updated")
     @ApiResponse(responseCode = "404", description = "No device with this id")
     @ApiResponse(responseCode = "409", description = "Device in use, or changed concurrently")
+    @ApiResponse(responseCode = "412", description = "If-Match does not match the current version")
     @PutMapping("/{id}")
-    public DeviceResponse replace(@PathVariable UUID id, @Valid @RequestBody UpdateDeviceRequest request) {
-        return DeviceResponse.from(service.update(id, request.name(), request.brand(), request.state()));
+    public ResponseEntity<DeviceResponse> replace(
+            @PathVariable UUID id,
+            @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch,
+            @Valid @RequestBody UpdateDeviceRequest request) {
+        Long expectedVersion = ETags.expectedVersion(ifMatch, id);
+        return withETag(service.update(id, expectedVersion, request.name(), request.brand(), request.state()));
     }
 
     @Operation(summary = "Partially update a device", description = "Omitted fields are unchanged. Name and brand cannot change while the device is IN_USE.")
     @ApiResponse(responseCode = "200", description = "Updated")
     @ApiResponse(responseCode = "404", description = "No device with this id")
     @ApiResponse(responseCode = "409", description = "Device in use, or changed concurrently")
+    @ApiResponse(responseCode = "412", description = "If-Match does not match the current version")
     @PatchMapping("/{id}")
-    public DeviceResponse patch(@PathVariable UUID id, @Valid @RequestBody PatchDeviceRequest request) {
-        return DeviceResponse.from(service.update(id, request.name(), request.brand(), request.state()));
+    public ResponseEntity<DeviceResponse> patch(
+            @PathVariable UUID id,
+            @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch,
+            @Valid @RequestBody PatchDeviceRequest request) {
+        Long expectedVersion = ETags.expectedVersion(ifMatch, id);
+        return withETag(service.update(id, expectedVersion, request.name(), request.brand(), request.state()));
     }
 
     @Operation(summary = "Delete a device", description = "IN_USE devices cannot be deleted.")
     @ApiResponse(responseCode = "204", description = "Deleted")
     @ApiResponse(responseCode = "404", description = "No device with this id")
     @ApiResponse(responseCode = "409", description = "Device in use")
+    @ApiResponse(responseCode = "412", description = "If-Match does not match the current version")
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> delete(@PathVariable UUID id) {
-        service.delete(id);
+    public ResponseEntity<Void> delete(
+            @PathVariable UUID id,
+            @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch) {
+        service.delete(id, ETags.expectedVersion(ifMatch, id));
         return ResponseEntity.noContent().build();
+    }
+
+    private static ResponseEntity<DeviceResponse> withETag(Device device) {
+        return ResponseEntity.ok().eTag(ETags.of(device)).body(DeviceResponse.from(device));
     }
 }

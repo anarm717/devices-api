@@ -3,6 +3,7 @@ package com.anarmammadov.devices.service;
 import com.anarmammadov.devices.domain.Device;
 import com.anarmammadov.devices.domain.DeviceNotFoundException;
 import com.anarmammadov.devices.domain.DeviceState;
+import com.anarmammadov.devices.domain.VersionMismatchException;
 import com.anarmammadov.devices.persistence.DeviceRepository;
 import com.anarmammadov.devices.persistence.DeviceSpecifications;
 import org.springframework.data.domain.Page;
@@ -46,19 +47,30 @@ public class DeviceService {
         return repository.findAll(DeviceSpecifications.withFilter(brand, state), pageable);
     }
 
-    /** Serves both PUT and PATCH: {@code null} keeps the current value. */
+    /**
+     * Serves both PUT and PATCH: {@code null} keeps the current value. A non-null
+     * {@code expectedVersion} must match the stored version (If-Match).
+     */
     @Transactional
-    public Device update(UUID id, String name, String brand, DeviceState state) {
-        Device device = get(id);
+    public Device update(UUID id, Long expectedVersion, String name, String brand, DeviceState state) {
+        Device device = getExpected(id, expectedVersion);
         device.update(name, brand, state);
         // Flush now so a version conflict fails here, before the response is built.
         return repository.saveAndFlush(device);
     }
 
     @Transactional
-    public void delete(UUID id) {
-        Device device = get(id);
+    public void delete(UUID id, Long expectedVersion) {
+        Device device = getExpected(id, expectedVersion);
         device.ensureDeletable();
         repository.delete(device);
+    }
+
+    private Device getExpected(UUID id, Long expectedVersion) {
+        Device device = get(id);
+        if (expectedVersion != null && !expectedVersion.equals(device.getVersion())) {
+            throw new VersionMismatchException(id);
+        }
+        return device;
     }
 }
