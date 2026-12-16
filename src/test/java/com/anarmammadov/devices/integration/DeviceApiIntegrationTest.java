@@ -19,7 +19,16 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -171,6 +180,61 @@ class DeviceApiIntegrationTest {
         mvc.perform(delete("/api/v1/devices/{id}", id).header(HttpHeaders.IF_MATCH, etag))
                 .andExpect(status().isPreconditionFailed());
         mvc.perform(get("/api/v1/devices/{id}", id)).andExpect(jsonPath("$.name").value("First writer"));
+    }
+
+    @Test
+    void retriedCreateWithSameIdempotencyKeyReturnsTheSameDevice() throws Exception {
+        String body = """
+                {"name": "Pixel 9", "brand": "Google"}""";
+        String first = mvc.perform(post("/api/v1/devices").header("Idempotency-Key", "retry-1")
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated())
+                .andExpect(header().doesNotExist("Idempotent-Replayed"))
+                .andReturn().getResponse().getContentAsString();
+
+        mvc.perform(post("/api/v1/devices").header("Idempotency-Key", "retry-1")
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(jsonPath("$.id").value((String) JsonPath.read(first, "$.id")));
+
+        mvc.perform(post("/api/v1/devices").header("Idempotency-Key", "retry-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Other", "brand": "Google"}"""))
+                .andExpect(status().isUnprocessableContent());
+        assertThat(repository.count()).isEqualTo(1);
+    }
+
+    @Test
+    void concurrentCreatesWithSameIdempotencyKeyMakeOneDevice() throws Exception {
+        int requests = 8;
+        CountDownLatch start = new CountDownLatch(1);
+        List<Callable<String>> calls = new ArrayList<>();
+        for (int i = 0; i < requests; i++) {
+            calls.add(() -> {
+                start.await();
+                String response = mvc.perform(post("/api/v1/devices").header("Idempotency-Key", "race-1")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {"name": "Pixel 9", "brand": "Google"}"""))
+                        .andExpect(status().isCreated())
+                        .andReturn().getResponse().getContentAsString();
+                return JsonPath.read(response, "$.id");
+            });
+        }
+
+        Set<String> ids = new HashSet<>();
+        try (ExecutorService pool = Executors.newFixedThreadPool(requests)) {
+            List<Future<String>> futures = calls.stream().map(pool::submit).toList();
+            start.countDown();
+            for (Future<String> future : futures) {
+                ids.add(future.get());
+            }
+        }
+
+        assertThat(ids).hasSize(1);
+        assertThat(repository.count()).isEqualTo(1);
     }
 
     @Test

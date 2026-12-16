@@ -5,6 +5,8 @@ import com.anarmammadov.devices.domain.DeviceInUseException;
 import com.anarmammadov.devices.domain.DeviceNotFoundException;
 import com.anarmammadov.devices.domain.DeviceState;
 import com.anarmammadov.devices.domain.VersionMismatchException;
+import com.anarmammadov.devices.domain.IdempotencyKeyReuseException;
+import com.anarmammadov.devices.service.CreateResult;
 import com.anarmammadov.devices.service.DeviceService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -61,7 +63,8 @@ class DeviceControllerTest {
 
     @Test
     void createReturns201WithLocation() throws Exception {
-        when(service.create("Pixel 9", "Google", null)).thenReturn(device(DeviceState.AVAILABLE));
+        when(service.create("Pixel 9", "Google", null, null))
+                .thenReturn(new CreateResult(device(DeviceState.AVAILABLE), false));
 
         mvc.perform(post("/api/v1/devices").contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -71,6 +74,42 @@ class DeviceControllerTest {
                 .andExpect(jsonPath("$.id").value(ID.toString()))
                 .andExpect(jsonPath("$.state").value("AVAILABLE"))
                 .andExpect(jsonPath("$.creationTime").value("2026-01-01T10:00:00Z"));
+    }
+
+    @Test
+    void replayedCreateIsMarked() throws Exception {
+        when(service.create("Pixel 9", "Google", null, "key-1"))
+                .thenReturn(new CreateResult(device(DeviceState.AVAILABLE), true));
+
+        mvc.perform(post("/api/v1/devices").header("Idempotency-Key", "key-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Pixel 9", "brand": "Google"}"""))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Idempotent-Replayed", "true"));
+    }
+
+    @Test
+    void reusedIdempotencyKeyReturns422() throws Exception {
+        when(service.create("Pixel 9", "Google", null, "key-1")).thenThrow(new IdempotencyKeyReuseException());
+
+        mvc.perform(post("/api/v1/devices").header("Idempotency-Key", "key-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Pixel 9", "brand": "Google"}"""))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.title").value("Idempotency key reused"));
+    }
+
+    @Test
+    void invalidIdempotencyKeyReturns400() throws Exception {
+        mvc.perform(post("/api/v1/devices").header("Idempotency-Key", "has spaces")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Pixel 9", "brand": "Google"}"""))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors['Idempotency-Key']").exists());
+        verifyNoInteractions(service);
     }
 
     @Test

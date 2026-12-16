@@ -3,17 +3,29 @@ package com.anarmammadov.devices.service;
 import com.anarmammadov.devices.domain.Device;
 import com.anarmammadov.devices.domain.DeviceNotFoundException;
 import com.anarmammadov.devices.domain.DeviceState;
+import com.anarmammadov.devices.domain.IdempotencyKeyReuseException;
 import com.anarmammadov.devices.domain.VersionMismatchException;
 import com.anarmammadov.devices.persistence.DeviceRepository;
 import com.anarmammadov.devices.persistence.DeviceSpecifications;
+import com.anarmammadov.devices.persistence.IdempotencyKey;
+import com.anarmammadov.devices.persistence.IdempotencyKeyRepository;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.HexFormat;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -24,19 +36,65 @@ import java.util.UUID;
 public class DeviceService {
 
     private final DeviceRepository repository;
+    private final IdempotencyKeyRepository idempotencyKeys;
     private final Clock clock;
+    private final TransactionTemplate transaction;
 
-    public DeviceService(DeviceRepository repository, Clock clock) {
+    public DeviceService(DeviceRepository repository, IdempotencyKeyRepository idempotencyKeys,
+                         Clock clock, PlatformTransactionManager transactionManager) {
         this.repository = repository;
+        this.idempotencyKeys = idempotencyKeys;
         this.clock = clock;
+        this.transaction = new TransactionTemplate(transactionManager);
     }
 
-    @Transactional
-    public Device create(String name, String brand, DeviceState state) {
+    /**
+     * Creates a device. With an idempotency key, a repeated request returns the device the
+     * first one created; the key's primary key in the database settles concurrent repeats.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public CreateResult create(String name, String brand, DeviceState state, String idempotencyKey) {
         DeviceState initialState = state != null ? state : DeviceState.AVAILABLE;
+        if (idempotencyKey == null) {
+            return transaction.execute(tx -> new CreateResult(insert(name, brand, initialState, null, null), false));
+        }
+        String requestHash = hash(name, brand, initialState);
+        try {
+            return transaction.execute(tx -> replay(idempotencyKey, requestHash).orElseGet(() ->
+                    new CreateResult(insert(name, brand, initialState, idempotencyKey, requestHash), false)));
+        } catch (DataIntegrityViolationException e) {
+            // A concurrent request with the same key committed first: answer with its device.
+            return transaction.execute(tx -> replay(idempotencyKey, requestHash)).orElseThrow(() -> e);
+        }
+    }
+
+    private Device insert(String name, String brand, DeviceState state, String idempotencyKey, String requestHash) {
         // Match PostgreSQL precision so POST returns the same value as later reads.
-        Instant creationTime = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        return repository.save(new Device(name, brand, initialState, creationTime));
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        Device device = repository.save(new Device(name, brand, state, now));
+        if (idempotencyKey != null) {
+            idempotencyKeys.saveAndFlush(new IdempotencyKey(idempotencyKey, requestHash, device.getId(), now));
+        }
+        return device;
+    }
+
+    private Optional<CreateResult> replay(String idempotencyKey, String requestHash) {
+        return idempotencyKeys.findById(idempotencyKey).map(stored -> {
+            if (!stored.getRequestHash().equals(requestHash)) {
+                throw new IdempotencyKeyReuseException();
+            }
+            return new CreateResult(get(stored.getDeviceId()), true);
+        });
+    }
+
+    private static String hash(String name, String brand, DeviceState state) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(String.join("\u0000", name, brand, state.name()).getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is always available", e);
+        }
     }
 
     public Device get(UUID id) {

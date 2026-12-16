@@ -5,13 +5,17 @@ import com.anarmammadov.devices.domain.DeviceInUseException;
 import com.anarmammadov.devices.domain.DeviceNotFoundException;
 import com.anarmammadov.devices.domain.DeviceState;
 import com.anarmammadov.devices.domain.VersionMismatchException;
+import com.anarmammadov.devices.domain.IdempotencyKeyReuseException;
 import com.anarmammadov.devices.persistence.DeviceRepository;
+import com.anarmammadov.devices.persistence.IdempotencyKey;
+import com.anarmammadov.devices.persistence.IdempotencyKeyRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -35,18 +39,24 @@ class DeviceServiceTest {
     @Mock
     private DeviceRepository repository;
 
+    @Mock
+    private IdempotencyKeyRepository idempotencyKeys;
+
+    @Mock
+    private PlatformTransactionManager transactionManager;
+
     private DeviceService service;
 
     @BeforeEach
     void setUp() {
-        service = new DeviceService(repository, Clock.fixed(NOW, ZoneOffset.UTC));
+        service = new DeviceService(repository, idempotencyKeys, Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
     }
 
     @Test
     void createSetsCreationTimeFromClockAndDefaultsStateToAvailable() {
         when(repository.save(any(Device.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        Device created = service.create("Pixel 9", "Google", null);
+        Device created = service.create("Pixel 9", "Google", null, null).device();
 
         assertThat(created.getCreationTime()).isEqualTo(NOW);
         assertThat(created.getState()).isEqualTo(DeviceState.AVAILABLE);
@@ -55,10 +65,10 @@ class DeviceServiceTest {
     @Test
     void createTruncatesCreationTimeToDatabasePrecision() {
         Instant withNanos = Instant.parse("2026-12-16T12:00:00.123456789Z");
-        service = new DeviceService(repository, Clock.fixed(withNanos, ZoneOffset.UTC));
+        service = new DeviceService(repository, idempotencyKeys, Clock.fixed(withNanos, ZoneOffset.UTC), transactionManager);
         when(repository.save(any(Device.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        assertThat(service.create("Pixel 9", "Google", null).getCreationTime())
+        assertThat(service.create("Pixel 9", "Google", null, null).device().getCreationTime())
                 .isEqualTo(Instant.parse("2026-12-16T12:00:00.123456Z"));
     }
 
@@ -66,8 +76,48 @@ class DeviceServiceTest {
     void createKeepsGivenState() {
         when(repository.save(any(Device.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        assertThat(service.create("Pixel 9", "Google", DeviceState.INACTIVE).getState())
+        assertThat(service.create("Pixel 9", "Google", DeviceState.INACTIVE, null).device().getState())
                 .isEqualTo(DeviceState.INACTIVE);
+    }
+
+    @Test
+    void createWithNewIdempotencyKeyStoresTheKey() {
+        when(repository.save(any(Device.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(idempotencyKeys.findById("key-1")).thenReturn(Optional.empty());
+
+        CreateResult result = service.create("Pixel 9", "Google", null, "key-1");
+
+        assertThat(result.replayed()).isFalse();
+        verify(idempotencyKeys).saveAndFlush(any(IdempotencyKey.class));
+    }
+
+    @Test
+    void createWithKnownIdempotencyKeyReturnsTheFirstDevice() {
+        Device first = new Device("Pixel 9", "Google", DeviceState.AVAILABLE, NOW);
+        ReflectionTestUtils.setField(first, "id", ID);
+        when(repository.save(any(Device.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(idempotencyKeys.findById("key-1")).thenReturn(Optional.empty());
+        service.create("Pixel 9", "Google", null, "key-1");
+        var stored = org.mockito.ArgumentCaptor.forClass(IdempotencyKey.class);
+        verify(idempotencyKeys).saveAndFlush(stored.capture());
+        IdempotencyKey key = new IdempotencyKey("key-1", stored.getValue().getRequestHash(), ID, NOW);
+        when(idempotencyKeys.findById("key-1")).thenReturn(Optional.of(key));
+        when(repository.findById(ID)).thenReturn(Optional.of(first));
+
+        CreateResult result = service.create("Pixel 9", "Google", DeviceState.AVAILABLE, "key-1");
+
+        assertThat(result.replayed()).as("explicit AVAILABLE equals the default").isTrue();
+        assertThat(result.device()).isSameAs(first);
+    }
+
+    @Test
+    void createWithKnownIdempotencyKeyButDifferentBodyIsRejected() {
+        IdempotencyKey key = new IdempotencyKey("key-1", "hash-of-another-body", ID, NOW);
+        when(idempotencyKeys.findById("key-1")).thenReturn(Optional.of(key));
+
+        assertThatThrownBy(() -> service.create("Pixel 9", "Google", null, "key-1"))
+                .isInstanceOf(IdempotencyKeyReuseException.class);
+        verify(repository, never()).save(any(Device.class));
     }
 
     @Test

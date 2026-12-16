@@ -2,6 +2,7 @@ package com.anarmammadov.devices.api;
 
 import com.anarmammadov.devices.domain.DeviceInUseException;
 import com.anarmammadov.devices.domain.DeviceNotFoundException;
+import com.anarmammadov.devices.domain.IdempotencyKeyReuseException;
 import com.anarmammadov.devices.domain.VersionMismatchException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.core.PropertyReferenceException;
@@ -12,9 +13,13 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.validation.method.ParameterErrors;
+import org.springframework.validation.method.ParameterValidationResult;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 import java.util.Map;
@@ -48,6 +53,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 ex.getMessage() + ". Fetch it again and retry with the new ETag.");
     }
 
+    @ExceptionHandler(IdempotencyKeyReuseException.class)
+    ProblemDetail handleIdempotencyKeyReuse(IdempotencyKeyReuseException ex) {
+        return problem(HttpStatus.UNPROCESSABLE_CONTENT, "Idempotency key reused", ex.getMessage());
+    }
+
     /** Unknown sort property, e.g. {@code ?sort=foo}. */
     @ExceptionHandler(PropertyReferenceException.class)
     ProblemDetail handleBadSort(PropertyReferenceException ex) {
@@ -61,9 +71,31 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         Map<String, String> errors = new TreeMap<>();
         ex.getBindingResult().getFieldErrors()
                 .forEach(error -> errors.putIfAbsent(error.getField(), error.getDefaultMessage()));
-        ProblemDetail body = problem(HttpStatus.BAD_REQUEST, "Validation failed", "Request body has invalid fields");
+        return handleExceptionInternal(ex, validationProblem(errors), headers, status, request);
+    }
+
+    /** Same shape when a header (e.g. Idempotency-Key) is validated together with the body. */
+    @Override
+    protected ResponseEntity<Object> handleHandlerMethodValidationException(
+            HandlerMethodValidationException ex, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        Map<String, String> errors = new TreeMap<>();
+        for (ParameterValidationResult result : ex.getParameterValidationResults()) {
+            if (result instanceof ParameterErrors bodyErrors) {
+                bodyErrors.getFieldErrors()
+                        .forEach(error -> errors.putIfAbsent(error.getField(), error.getDefaultMessage()));
+            } else {
+                RequestHeader header = result.getMethodParameter().getParameterAnnotation(RequestHeader.class);
+                String name = header != null ? header.name() : result.getMethodParameter().getParameterName();
+                result.getResolvableErrors().forEach(error -> errors.putIfAbsent(name, error.getDefaultMessage()));
+            }
+        }
+        return handleExceptionInternal(ex, validationProblem(errors), headers, HttpStatus.BAD_REQUEST, request);
+    }
+
+    private static ProblemDetail validationProblem(Map<String, String> errors) {
+        ProblemDetail body = problem(HttpStatus.BAD_REQUEST, "Validation failed", "Request has invalid fields");
         body.setProperty("errors", errors);
-        return handleExceptionInternal(ex, body, headers, status, request);
+        return body;
     }
 
     /** Malformed JSON, a wrong enum value or an unknown field such as {@code creationTime}. */

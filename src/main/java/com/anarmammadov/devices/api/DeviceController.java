@@ -6,11 +6,13 @@ import com.anarmammadov.devices.api.dto.PatchDeviceRequest;
 import com.anarmammadov.devices.api.dto.UpdateDeviceRequest;
 import com.anarmammadov.devices.domain.Device;
 import com.anarmammadov.devices.domain.DeviceState;
+import com.anarmammadov.devices.service.CreateResult;
 import com.anarmammadov.devices.service.DeviceService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Pattern;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
@@ -38,23 +40,39 @@ import java.util.UUID;
 @RequestMapping("/api/v1/devices")
 public class DeviceController {
 
+    static final String IDEMPOTENCY_KEY = "Idempotency-Key";
+    static final String IDEMPOTENT_REPLAYED = "Idempotent-Replayed";
+
     private final DeviceService service;
 
     public DeviceController(DeviceService service) {
         this.service = service;
     }
 
-    @Operation(summary = "Create a device", description = "creationTime is set by the server; state defaults to AVAILABLE.")
-    @ApiResponse(responseCode = "201", description = "Created; Location header points to the new device")
-    @ApiResponse(responseCode = "400", description = "Invalid body")
+    @Operation(summary = "Create a device", description = """
+            creationTime is set by the server; state defaults to AVAILABLE. \
+            With an Idempotency-Key header, retrying the same request returns the device \
+            created the first time instead of a duplicate.""")
+    @ApiResponse(responseCode = "201", description = "Created (or replayed); Location header points to the device")
+    @ApiResponse(responseCode = "400", description = "Invalid body or Idempotency-Key")
+    @ApiResponse(responseCode = "422", description = "Idempotency-Key reused with a different body")
     @PostMapping
-    public ResponseEntity<DeviceResponse> create(@Valid @RequestBody CreateDeviceRequest request) {
-        Device device = service.create(request.name(), request.brand(), request.state());
+    public ResponseEntity<DeviceResponse> create(
+            @RequestHeader(name = IDEMPOTENCY_KEY, required = false)
+            @Pattern(regexp = "[\\x21-\\x7E]{1,255}", message = "must be 1-255 visible ASCII characters")
+            String idempotencyKey,
+            @Valid @RequestBody CreateDeviceRequest request) {
+        CreateResult result = service.create(request.name(), request.brand(), request.state(), idempotencyKey);
+        Device device = result.device();
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
                 .path("/{id}")
                 .buildAndExpand(device.getId())
                 .toUri();
-        return ResponseEntity.created(location).eTag(ETags.of(device)).body(DeviceResponse.from(device));
+        ResponseEntity.BodyBuilder response = ResponseEntity.created(location).eTag(ETags.of(device));
+        if (result.replayed()) {
+            response.header(IDEMPOTENT_REPLAYED, "true");
+        }
+        return response.body(DeviceResponse.from(device));
     }
 
     @Operation(summary = "Fetch a single device", description = "The ETag header carries the version for If-Match.")

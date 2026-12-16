@@ -55,7 +55,7 @@ All endpoints are under `/api/v1/devices`. Errors are returned as
 
 | Method   | Path                   | Purpose                              | Success | Errors        |
 |----------|------------------------|--------------------------------------|---------|---------------|
-| `POST`   | `/api/v1/devices`      | Create a device                      | 201     | 400           |
+| `POST`   | `/api/v1/devices`      | Create a device                      | 201     | 400, 422      |
 | `GET`    | `/api/v1/devices/{id}` | Fetch a single device                | 200     | 400, 404      |
 | `GET`    | `/api/v1/devices`      | Fetch all / by brand / by state      | 200     | 400           |
 | `PUT`    | `/api/v1/devices/{id}` | Full update (all fields required)    | 200     | 400, 404, 409, 412 |
@@ -73,6 +73,18 @@ All endpoints are under `/api/v1/devices`. Errors are returned as
 | `sort`    | `sort=name,asc`  | Default `creationTime,desc`             |
 
 Filters combine: `?brand=google&state=AVAILABLE` returns available Google devices.
+
+### Safe retries on create
+
+`POST` accepts an optional `Idempotency-Key` header (1–255 visible ASCII characters,
+e.g. a UUID). If a client retries a create after a timeout, the API returns the device
+created the first time, with `201` and `Idempotent-Replayed: true`, instead of creating
+a duplicate. Reusing a key with a different body returns `422`.
+
+```bash
+curl -i -X POST localhost:8080/api/v1/devices -H 'Idempotency-Key: 5b0c...' \
+  -H 'Content-Type: application/json' -d '{"name": "Pixel 9", "brand": "Google"}'
+```
 
 ### Conditional updates
 
@@ -176,6 +188,15 @@ newer change.
 between the entity and the table fails at startup. A `CHECK` constraint keeps `state`
 valid even for writes that bypass the application.
 
+**Idempotent create, decided by the database.** The key is the primary key of an
+`idempotency_keys` table, written in the same transaction as the device, together with
+a SHA-256 hash of the request. A retry finds the key and replays the stored device.
+Two concurrent requests with the same key both miss the lookup, but only one insert
+can commit; the other hits the unique constraint, rolls back its device and answers
+with the winner's result. The check is on the primary database on purpose: a check
+against a replica or a cache could miss a key that was just written. Keys are removed
+together with their device (`ON DELETE CASCADE`).
+
 **Pages wrapped in `PagedModel`.** This gives a stable JSON shape (`content` + `page`)
 instead of serializing Spring's `Page` implementation; page size is capped at 100.
 
@@ -213,7 +234,8 @@ src/main/resources
 
 - **Authentication and authorization**, e.g. OAuth 2.0 resource server with scopes
   per operation (read vs. write).
-- **Idempotency keys** on `POST` so a retried create does not make duplicates.
+- **Expiry for idempotency keys** (for example 24 hours) with a scheduled cleanup, if
+  devices live long and the key table grows.
 - **Cursor (keyset) pagination** for large tables, where offset paging gets slow.
 - **Partial brand search** (`ILIKE` with a trigram index) if users need it.
 - **Audit trail** of state changes (who changed what and when), e.g. an event table or
