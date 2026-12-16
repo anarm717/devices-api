@@ -1,0 +1,207 @@
+# Devices API
+
+A REST API to manage devices and their lifecycle state, built with Java 21,
+Spring Boot 4 and PostgreSQL.
+
+A device has an `id`, `name`, `brand`, `state` (`AVAILABLE`, `IN_USE`, `INACTIVE`)
+and `creationTime`. Three rules apply:
+
+1. The creation time is set by the server and never changes.
+2. Name and brand cannot change while the device is `IN_USE`.
+3. A device that is `IN_USE` cannot be deleted.
+
+## Quick start
+
+Requirements: Docker with Compose.
+
+```bash
+docker compose up --build
+```
+
+This starts PostgreSQL 17 and the API on <http://localhost:8080>. The app waits for
+the database to be healthy and runs the Flyway migrations on startup.
+
+- Swagger UI: <http://localhost:8080/swagger-ui.html>
+- OpenAPI spec: <http://localhost:8080/v3/api-docs>
+- Health: <http://localhost:8080/actuator/health>
+
+Stop with `docker compose down` (add `-v` to remove the database volume).
+
+### Running locally without the app container
+
+Requirements: JDK 21 (Gradle's toolchain picks it up), Docker for the database.
+
+```bash
+docker compose up -d db
+./gradlew bootRun
+```
+
+### Configuration
+
+| Variable      | Default                                    |
+|---------------|--------------------------------------------|
+| `DB_URL`      | `jdbc:postgresql://localhost:5432/devices` |
+| `DB_USERNAME` | `devices`                                  |
+| `DB_PASSWORD` | `devices`                                  |
+| `APP_PORT`    | `8080` (host port in `compose.yaml`)       |
+
+The defaults are for local development only.
+
+## API
+
+All endpoints are under `/api/v1/devices`. Errors are returned as
+[RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details
+(`application/problem+json`).
+
+| Method   | Path                   | Purpose                              | Success | Errors        |
+|----------|------------------------|--------------------------------------|---------|---------------|
+| `POST`   | `/api/v1/devices`      | Create a device                      | 201     | 400           |
+| `GET`    | `/api/v1/devices/{id}` | Fetch a single device                | 200     | 400, 404      |
+| `GET`    | `/api/v1/devices`      | Fetch all / by brand / by state      | 200     | 400           |
+| `PUT`    | `/api/v1/devices/{id}` | Full update (all fields required)    | 200     | 400, 404, 409 |
+| `PATCH`  | `/api/v1/devices/{id}` | Partial update (omitted = unchanged) | 200     | 400, 404, 409 |
+| `DELETE` | `/api/v1/devices/{id}` | Delete a device                      | 204     | 404, 409      |
+
+`GET /api/v1/devices` takes optional query parameters:
+
+| Parameter | Example          | Notes                                   |
+|-----------|------------------|-----------------------------------------|
+| `brand`   | `brand=google`   | Case-insensitive exact match            |
+| `state`   | `state=IN_USE`   | One of `AVAILABLE`, `IN_USE`, `INACTIVE` |
+| `page`    | `page=0`         | Zero-based, default 0                   |
+| `size`    | `size=20`        | Default 20, maximum 100                 |
+| `sort`    | `sort=name,asc`  | Default `creationTime,desc`             |
+
+Filters combine: `?brand=google&state=AVAILABLE` returns available Google devices.
+
+### Examples
+
+```bash
+# Create (state defaults to AVAILABLE)
+curl -i -X POST localhost:8080/api/v1/devices \
+  -H 'Content-Type: application/json' \
+  -d '{"name": "Pixel 9", "brand": "Google"}'
+
+# Fetch by brand and state
+curl 'localhost:8080/api/v1/devices?brand=google&state=AVAILABLE'
+
+# Put it in use
+curl -X PATCH localhost:8080/api/v1/devices/{id} \
+  -H 'Content-Type: application/json' -d '{"state": "IN_USE"}'
+
+# Renaming it now fails
+curl -X PATCH localhost:8080/api/v1/devices/{id} \
+  -H 'Content-Type: application/json' -d '{"name": "Pixel 9 Pro"}'
+```
+
+```json
+{
+  "title": "Device in use",
+  "status": 409,
+  "detail": "Device 7f1c2b9e-... is in use: name and brand cannot be changed"
+}
+```
+
+## Testing
+
+```bash
+./gradlew check
+```
+
+Runs all tests and fails the build if coverage drops below 80%. The integration
+tests start PostgreSQL with Testcontainers, so Docker must be running. The coverage
+report is written to `build/reports/jacoco/test/html/index.html` (currently about 98%
+of lines).
+
+| Test                        | Scope                                                           |
+|-----------------------------|-----------------------------------------------------------------|
+| `DeviceTest`                | The three rules on the entity, plain JUnit, no Spring            |
+| `DeviceServiceTest`         | Use cases with a mocked repository and a fixed `Clock`          |
+| `DeviceControllerTest`      | `@WebMvcTest`: status codes, validation, problem-detail bodies  |
+| `DeviceApiIntegrationTest`  | Full app on real PostgreSQL: lifecycle, filters, paging, locking |
+
+## Design decisions
+
+**Rules live in the entity.** `Device.update()` and `Device.ensureDeletable()` enforce
+the rules, so they hold for every caller, and they can be tested without Spring. The
+service only loads, applies and saves inside a transaction.
+
+**Creation time is protected at three levels.** No request DTO has the field; unknown
+JSON fields are rejected with 400, so a client sending `creationTime` gets an error
+instead of having it silently ignored; and the column is mapped `updatable = false`.
+The time comes from an injected `Clock` and is truncated to microseconds, the precision
+PostgreSQL stores, so the `POST` response matches later reads.
+
+**What counts as changing name or brand.** The rule is checked against the state
+*before* the update:
+
+- An `IN_USE` device can change state only. Renaming it in the same request that sets
+  it back to `AVAILABLE` is rejected, because at that moment it is still in use. Release
+  first, then rename.
+- Renaming a device in the request that puts it into use is allowed: it is not in use yet.
+- Sending the current name and brand again is not a change. This is what lets a `PUT`
+  (which must carry every field) change only the state of an in-use device.
+
+**PUT and PATCH share one code path.** `PATCH` treats a missing or `null` field as
+"unchanged". No field can legitimately be cleared, so `null` has only one meaning and
+JSON Merge Patch or `JsonNullable` would add complexity without benefit.
+
+**One collection endpoint for "all", "by brand" and "by state".** The filters are
+composable JPA Specifications. A missing filter adds no condition, so one query covers
+every combination. Brand matching is case-insensitive and backed by an index on
+`LOWER(brand)`; `state` has its own index.
+
+**Optimistic locking.** `@Version` turns lost updates into a 409 "Concurrent
+modification": if two requests change the same device at once, the second fails
+instead of overwriting the first. It also closes the gap in delete, where a device
+could otherwise become `IN_USE` between the check and the `DELETE`.
+
+**Schema owned by Flyway.** Hibernate runs with `ddl-auto=validate`, so a mismatch
+between the entity and the table fails at startup. A `CHECK` constraint keeps `state`
+valid even for writes that bypass the application.
+
+**Pages wrapped in `PagedModel`.** This gives a stable JSON shape (`content` + `page`)
+instead of serializing Spring's `Page` implementation; page size is capped at 100.
+
+**Container.** Multi-stage build, JRE runtime image, non-root user, Spring Boot layers
+in separate image layers so dependencies stay cached, heap sized from the container
+memory limit, and a readiness healthcheck in Compose.
+
+## Project structure
+
+```
+src/main/java/com/anarmammadov/devices
+├── api            REST controller, exception handler, request/response DTOs
+├── config         Clock and OpenAPI beans
+├── domain         Device entity, DeviceState, domain exceptions
+├── persistence    Repository and filter specifications
+└── service        Use cases and transactions
+src/main/resources
+├── application.yaml
+└── db/migration   Flyway scripts
+```
+
+## Assumptions
+
+- Brand filtering is an exact, case-insensitive match (`google` finds `Google`, `goo`
+  does not).
+- A new device defaults to `AVAILABLE` when no state is given.
+- Name and brand are limited to 100 characters and must not be blank.
+- Deleting a device removes it; there is no soft delete.
+
+## Not included / future improvements
+
+- **Authentication and authorization**, e.g. OAuth 2.0 resource server with scopes
+  per operation (read vs. write).
+- **Conditional requests:** expose `version` as an `ETag` and accept `If-Match` on
+  `PUT`/`PATCH`/`DELETE`, so clients detect conflicts across requests, not only within
+  concurrent transactions.
+- **Idempotency keys** on `POST` so a retried create does not make duplicates.
+- **Cursor (keyset) pagination** for large tables, where offset paging gets slow.
+- **Partial brand search** (`ILIKE` with a trigram index) if users need it.
+- **Audit trail** of state changes (who changed what and when), e.g. an event table or
+  Hibernate Envers.
+- **Soft delete**, if deleted devices must stay traceable.
+- **Rate limiting**, metrics export (Prometheus) and distributed tracing.
+- **CI pipeline** that runs `./gradlew check`, builds and scans the image, and
+  publishes it.
