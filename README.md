@@ -150,7 +150,8 @@ of lines).
 `.github/workflows/ci.yml` runs on every push and pull request: `./gradlew check`
 (all tests including Testcontainers, plus the coverage gate) and a build of the
 container image. Actions are pinned to commit SHAs, the token is read-only, and the
-Gradle wrapper checksum is verified.
+Gradle wrapper checksum is verified. Dependabot opens weekly PRs for the pinned
+actions, Gradle dependencies and Docker base images.
 
 ## Design decisions
 
