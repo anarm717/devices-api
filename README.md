@@ -135,7 +135,7 @@ curl -X PATCH localhost:8080/api/v1/devices/{id} \
 
 Runs all tests and fails the build if coverage drops below 80%. The integration
 tests start PostgreSQL with Testcontainers, so Docker must be running. The coverage
-report is written to `build/reports/jacoco/test/html/index.html` (currently about 98%
+report is written to `build/reports/jacoco/test/html/index.html` (currently about 97%
 of lines).
 
 | Test                        | Scope                                                           |
