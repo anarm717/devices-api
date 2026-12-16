@@ -18,7 +18,11 @@ RUN --mount=type=cache,target=/root/.gradle ./gradlew bootJar --no-daemon -x tes
 FROM eclipse-temurin:25-jre
 WORKDIR /app
 
-RUN groupadd --system app && useradd --system --gid app --no-create-home app
+# curl is only for the compose healthcheck; the Java 25 base image no longer ships it.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system app && useradd --system --gid app --no-create-home app
 
 # Separate layers: dependencies change rarely, application code often.
 COPY --from=build /workspace/build/extracted/dependencies/ ./
