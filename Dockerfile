@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # --- Build stage -----------------------------------------------------------
-FROM eclipse-temurin:21-jdk AS build
+FROM eclipse-temurin:25-jdk AS build
 WORKDIR /workspace
 
 # Resolve dependencies first so this layer is cached until the build files change.
@@ -15,7 +15,7 @@ RUN --mount=type=cache,target=/root/.gradle ./gradlew bootJar --no-daemon -x tes
     && java -Djarmode=tools -jar build/libs/app.jar extract --layers --launcher --destination build/extracted
 
 # --- Runtime stage ---------------------------------------------------------
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:25-jre
 WORKDIR /app
 
 RUN groupadd --system app && useradd --system --gid app --no-create-home app

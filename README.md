@@ -1,6 +1,6 @@
 # Devices API
 
-A REST API to manage devices and their lifecycle state, built with Java 21,
+A REST API to manage devices and their lifecycle state, built with Java 25 (LTS),
 Spring Boot 4 and PostgreSQL.
 
 A device has an `id`, `name`, `brand`, `state` (`AVAILABLE`, `IN_USE`, `INACTIVE`)
@@ -18,7 +18,7 @@ Requirements: Docker with Compose.
 docker compose up --build
 ```
 
-This starts PostgreSQL 17 and the API on <http://localhost:8080>. The app waits for
+This starts PostgreSQL 18 and the API on <http://localhost:8080>. The app waits for
 the database to be healthy and runs the Flyway migrations on startup.
 
 - Swagger UI: <http://localhost:8080/swagger-ui.html>
@@ -29,7 +29,7 @@ Stop with `docker compose down` (add `-v` to remove the database volume).
 
 ### Running locally without the app container
 
-Requirements: JDK 21 (Gradle's toolchain picks it up), Docker for the database.
+Requirements: JDK 25 (Gradle's toolchain picks it up), Docker for the database.
 
 ```bash
 docker compose up -d db
