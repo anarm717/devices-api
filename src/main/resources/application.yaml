@@ -12,6 +12,17 @@ spring:
     open-in-view: false
   flyway:
     enabled: true
+  jackson:
+    deserialization:
+      # Reject fields the API does not accept (e.g. creationTime) instead of ignoring them.
+      fail-on-unknown-properties: true
+  data:
+    web:
+      pageable:
+        max-page-size: 100
+  mvc:
+    problemdetails:
+      enabled: true
 
 server:
   shutdown: graceful

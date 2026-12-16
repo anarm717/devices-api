@@ -1,0 +1,14 @@
+package com.anarmammadov.devices.api.dto;
+
+import com.anarmammadov.devices.domain.DeviceState;
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+
+/** Body of {@code PUT /api/v1/devices/{id}}: a full replacement, every field required. */
+public record UpdateDeviceRequest(
+        @Schema(example = "Pixel 9") @NotBlank @Size(max = 100) String name,
+        @Schema(example = "Google") @NotBlank @Size(max = 100) String brand,
+        @NotNull DeviceState state) {
+}
