@@ -37,6 +37,15 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
+// Only the executable Spring Boot jar is needed; it gets a fixed name for the Dockerfile.
+tasks.jar {
+    enabled = false
+}
+
+tasks.bootJar {
+    archiveFileName = "app.jar"
+}
+
 tasks.withType<Test> {
     useJUnitPlatform()
     testLogging {
