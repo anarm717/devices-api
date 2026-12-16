@@ -1,6 +1,10 @@
 spring:
   application:
     name: devices-api
+  threads:
+    virtual:
+      # Each request runs on a virtual thread, so blocking JDBC calls do not tie up platform threads.
+      enabled: true
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/devices}
     username: ${DB_USERNAME:devices}

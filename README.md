@@ -163,6 +163,10 @@ valid even for writes that bypass the application.
 **Pages wrapped in `PagedModel`.** This gives a stable JSON shape (`content` + `page`)
 instead of serializing Spring's `Page` implementation; page size is capped at 100.
 
+**Virtual threads.** Request handling runs on Java virtual threads. The work here is
+blocking JDBC, so this raises the number of requests in flight without a reactive
+rewrite; the Hikari pool size remains the real limit on database concurrency.
+
 **Container.** Multi-stage build, JRE runtime image, non-root user, Spring Boot layers
 in separate image layers so dependencies stay cached, heap sized from the container
 memory limit, and a readiness healthcheck in Compose.
