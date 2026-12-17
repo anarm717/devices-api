@@ -14,6 +14,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 
@@ -212,5 +215,16 @@ class DeviceServiceTest {
         when(repository.findById(ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.delete(ID, null)).isInstanceOf(DeviceNotFoundException.class);
+    }
+
+    @Test
+    void addsIdAsTieBreakerToTheRequestedSort() {
+        Pageable byBrand = PageRequest.of(2, 7, Sort.by("brand"));
+        Pageable byId = PageRequest.of(0, 7, Sort.by(Sort.Direction.DESC, "id"));
+
+        assertThat(DeviceService.withIdTieBreaker(byBrand).getSort()).isEqualTo(Sort.by("brand", "id"));
+        assertThat(DeviceService.withIdTieBreaker(byBrand).getPageNumber()).isEqualTo(2);
+        assertThat(DeviceService.withIdTieBreaker(byId)).isSameAs(byId);
+        assertThat(DeviceService.withIdTieBreaker(Pageable.unpaged())).isEqualTo(Pageable.unpaged());
     }
 }

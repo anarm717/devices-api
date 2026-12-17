@@ -11,7 +11,9 @@ import com.anarmammadov.devices.persistence.IdempotencyKey;
 import com.anarmammadov.devices.persistence.IdempotencyKeyRepository;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
@@ -102,7 +104,15 @@ public class DeviceService {
     }
 
     public Page<Device> list(String brand, DeviceState state, Pageable pageable) {
-        return repository.findAll(DeviceSpecifications.withFilter(brand, state), pageable);
+        return repository.findAll(DeviceSpecifications.withFilter(brand, state), withIdTieBreaker(pageable));
+    }
+
+    // Rows with equal sort values come back in any order; id makes paging stable.
+    static Pageable withIdTieBreaker(Pageable pageable) {
+        if (pageable.isUnpaged() || pageable.getSort().getOrderFor("id") != null) {
+            return pageable;
+        }
+        return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), pageable.getSort().and(Sort.by("id")));
     }
 
     /**

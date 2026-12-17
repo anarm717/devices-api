@@ -207,6 +207,8 @@ together with their device (`ON DELETE CASCADE`).
 
 **Pages wrapped in `PagedModel`.** This gives a stable JSON shape (`content` + `page`)
 instead of serializing Spring's `Page` implementation; page size is capped at 100.
+Every sort gets `id` as a last key: rows with equal values (same brand, same state)
+have no fixed order in SQL, and without it a page could repeat or skip devices.
 
 **Virtual threads.** Request handling runs on Java virtual threads. The work here is
 blocking JDBC, so this raises the number of requests in flight without a reactive
@@ -251,6 +253,9 @@ src/main/resources
   between its read and its write; a client that does not is only protected inside a
   single request by `@Version`.
 - **No authentication**: every caller can read, change and delete every device.
+- **Offset paging shifts under writes.** A device created or deleted while a client
+  walks the pages moves the rest by one, so the client can see a device twice or miss
+  one. Cursor pagination (below) fixes this.
 
 ## Not included / future improvements
 
@@ -258,7 +263,8 @@ src/main/resources
   per operation (read vs. write).
 - **Expiry for idempotency keys** (for example 24 hours) with a scheduled cleanup, if
   devices live long and the key table grows.
-- **Cursor (keyset) pagination** for large tables, where offset paging gets slow.
+- **Cursor (keyset) pagination** for large tables, where offset paging gets slow and
+  shifts under concurrent writes.
 - **Partial brand search** (`ILIKE` with a trigram index) if users need it.
 - **Audit trail** of state changes (who changed what and when), e.g. an event table or
   Hibernate Envers.

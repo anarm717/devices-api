@@ -159,6 +159,36 @@ class DeviceApiIntegrationTest {
     }
 
     @Test
+    void pagesNeitherRepeatNorSkipDevicesWhenSortValuesAreEqual() throws Exception {
+        DeviceState[] states = DeviceState.values();
+        for (int i = 0; i < 40; i++) {
+            create("Device " + i, i % 2 == 0 ? "Acme" : "Zeta", states[i % states.length]);
+        }
+
+        assertThat(idsAcrossPages(null, "brand,asc")).hasSize(40).doesNotHaveDuplicates();
+        assertThat(idsAcrossPages(null, "state,desc")).hasSize(40).doesNotHaveDuplicates();
+        assertThat(idsAcrossPages(null, null)).hasSize(40).doesNotHaveDuplicates();
+        assertThat(idsAcrossPages("acme", "state,asc")).hasSize(20).doesNotHaveDuplicates();
+    }
+
+    private List<String> idsAcrossPages(String brand, String sort) throws Exception {
+        List<String> ids = new ArrayList<>();
+        for (int page = 0; page < 7; page++) {
+            var request = get("/api/v1/devices").param("size", "7").param("page", String.valueOf(page));
+            if (brand != null) {
+                request.param("brand", brand);
+            }
+            if (sort != null) {
+                request.param("sort", sort);
+            }
+            String body = mvc.perform(request).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            ids.addAll(JsonPath.read(body, "$.content[*].id"));
+        }
+        return ids;
+    }
+
+    @Test
     void ifMatchRejectsAWriteBasedOnAnOldRead() throws Exception {
         String id = create("Pixel 9", "Google", DeviceState.AVAILABLE);
         String etag = mvc.perform(get("/api/v1/devices/{id}", id))
