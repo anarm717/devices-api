@@ -132,7 +132,48 @@ class DeviceControllerTest {
                         .content("""
                                 {"name": "Pixel 9", "brand": "Google", "creationTime": "2020-01-01T00:00:00Z"}"""))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("creationTime")));
+                .andExpect(jsonPath("$.type").value("urn:problem-type:devices:unreadable-body"))
+                .andExpect(jsonPath("$.detail").value("Unknown field 'creationTime'"));
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void unreadableBodyNamesTheFieldWithoutInternalDetails() throws Exception {
+        mvc.perform(post("/api/v1/devices").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Pixel 9", "brand": "Google", "state": "in-use"}"""))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Invalid value for 'state'"));
+        mvc.perform(post("/api/v1/devices").contentType(MediaType.APPLICATION_JSON).content("{\"name\":"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Request body is missing or not valid JSON"));
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void nameAndBrandAcceptExactly100Characters() throws Exception {
+        String max = "x".repeat(100);
+        when(service.create(max, max, null, null)).thenReturn(new CreateResult(device(DeviceState.AVAILABLE), false));
+
+        mvc.perform(post("/api/v1/devices").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\": \"" + max + "\", \"brand\": \"" + max + "\"}"))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    void nameAndBrandRejectMoreThan100Characters() throws Exception {
+        String tooLong = "x".repeat(101);
+
+        mvc.perform(post("/api/v1/devices").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\": \"" + tooLong + "\", \"brand\": \"" + tooLong + "\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.type").value("urn:problem-type:devices:validation-failed"))
+                .andExpect(jsonPath("$.errors.name").value("size must be between 0 and 100"))
+                .andExpect(jsonPath("$.errors.brand").value("size must be between 0 and 100"));
+        mvc.perform(patch("/api/v1/devices/{id}", ID).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\": \"" + tooLong + "\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.name").exists());
         verifyNoInteractions(service);
     }
 
@@ -287,6 +328,7 @@ class DeviceControllerTest {
                         .content("""
                                 {"name": "Pixel 10"}"""))
                 .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.type").value("urn:problem-type:devices:device-in-use"))
                 .andExpect(jsonPath("$.title").value("Device in use"));
     }
 
@@ -299,6 +341,7 @@ class DeviceControllerTest {
                         .content("""
                                 {"name": "Pixel 10"}"""))
                 .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.type").value("urn:problem-type:devices:concurrent-modification"))
                 .andExpect(jsonPath("$.title").value("Concurrent modification"));
     }
 

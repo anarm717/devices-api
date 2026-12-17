@@ -73,7 +73,9 @@ public class OpenApiConfig {
     private static Schema<?> problemSchema() {
         return new ObjectSchema()
                 .description("RFC 9457 problem detail")
-                .addProperty("type", new StringSchema().example("about:blank"))
+                .addProperty("type", new StringSchema()
+                        .description("Stable error code; about:blank for generic HTTP errors such as 405")
+                        .example("urn:problem-type:devices:device-in-use"))
                 .addProperty("title", new StringSchema().example("Device in use"))
                 .addProperty("status", new IntegerSchema().example(409))
                 .addProperty("detail", new StringSchema())

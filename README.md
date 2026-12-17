@@ -52,7 +52,18 @@ The defaults are for local development only.
 
 All endpoints are under `/api/v1/devices`. Errors are returned as
 [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details
-(`application/problem+json`).
+(`application/problem+json`). The `type` field is a stable code, so clients can tell
+errors with the same status apart without parsing text, e.g. both of these are 409:
+
+| `type` (prefix `urn:problem-type:devices:`) | Status | Meaning |
+|---|---|---|
+| `validation-failed`, `unreadable-body`, `invalid-sort` | 400 | Fix the request; `errors` lists invalid fields |
+| `device-not-found` | 404 | No device with this id |
+| `device-in-use` | 409 | Rule violation; retrying will not help |
+| `concurrent-modification` | 409 | Another request won; fetch again and retry |
+| `version-mismatch` | 412 | `If-Match` is stale; fetch again and retry |
+| `idempotency-key-reused` | 422 | Same key, different body |
+| `internal-error` | 500 | Unexpected; quote `X-Request-Id` |
 
 | Method   | Path                   | Purpose                              | Success | Errors        |
 |----------|------------------------|--------------------------------------|---------|---------------|
@@ -136,7 +147,7 @@ curl -X PATCH localhost:8080/api/v1/devices/{id} \
 
 Runs all tests and fails the build if coverage drops below 80%. The integration
 tests start PostgreSQL with Testcontainers, so Docker must be running. The coverage
-report is written to `build/reports/jacoco/test/html/index.html` (currently about 97%
+report is written to `build/reports/jacoco/test/html/index.html` (currently about 98%
 of lines).
 
 | Test                        | Scope                                                           |

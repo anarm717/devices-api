@@ -22,7 +22,10 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.exc.PropertyBindingException;
 
+import java.net.URI;
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -32,46 +35,48 @@ import java.util.TreeMap;
 @RestControllerAdvice
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
+    static final String PROBLEM_TYPE_PREFIX = "urn:problem-type:devices:";
+
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     @ExceptionHandler(DeviceNotFoundException.class)
     ProblemDetail handleNotFound(DeviceNotFoundException ex) {
-        return problem(HttpStatus.NOT_FOUND, "Device not found", ex.getMessage());
+        return problem(HttpStatus.NOT_FOUND, "device-not-found", "Device not found", ex.getMessage());
     }
 
     @ExceptionHandler(DeviceInUseException.class)
     ProblemDetail handleInUse(DeviceInUseException ex) {
-        return problem(HttpStatus.CONFLICT, "Device in use", ex.getMessage());
+        return problem(HttpStatus.CONFLICT, "device-in-use", "Device in use", ex.getMessage());
     }
 
     @ExceptionHandler(OptimisticLockingFailureException.class)
     ProblemDetail handleConcurrentModification(OptimisticLockingFailureException ex) {
-        return problem(HttpStatus.CONFLICT, "Concurrent modification",
+        return problem(HttpStatus.CONFLICT, "concurrent-modification", "Concurrent modification",
                 "The device was changed by another request. Fetch it again and retry.");
     }
 
     @ExceptionHandler(VersionMismatchException.class)
     ProblemDetail handleVersionMismatch(VersionMismatchException ex) {
-        return problem(HttpStatus.PRECONDITION_FAILED, "Version mismatch",
+        return problem(HttpStatus.PRECONDITION_FAILED, "version-mismatch", "Version mismatch",
                 ex.getMessage() + ". Fetch it again and retry with the new ETag.");
     }
 
     @ExceptionHandler(IdempotencyKeyReuseException.class)
     ProblemDetail handleIdempotencyKeyReuse(IdempotencyKeyReuseException ex) {
-        return problem(HttpStatus.UNPROCESSABLE_CONTENT, "Idempotency key reused", ex.getMessage());
+        return problem(HttpStatus.UNPROCESSABLE_CONTENT, "idempotency-key-reused", "Idempotency key reused", ex.getMessage());
     }
 
     /** Sort property outside the allowed list, e.g. {@code ?sort=version}. */
     @ExceptionHandler(InvalidSortException.class)
     ProblemDetail handleBadSort(InvalidSortException ex) {
-        return problem(HttpStatus.BAD_REQUEST, "Invalid sort property", ex.getMessage());
+        return problem(HttpStatus.BAD_REQUEST, "invalid-sort", "Invalid sort property", ex.getMessage());
     }
 
     /** Anything unexpected: logged with its stack trace, answered without internal details. */
     @ExceptionHandler(Exception.class)
     ProblemDetail handleUnexpected(Exception ex) {
         log.error("Unhandled error", ex);
-        return problem(HttpStatus.INTERNAL_SERVER_ERROR, "Internal error",
+        return problem(HttpStatus.INTERNAL_SERVER_ERROR, "internal-error", "Internal error",
                 "The request could not be completed. Quote the X-Request-Id header when reporting it.");
     }
 
@@ -104,7 +109,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     private static ProblemDetail validationProblem(Map<String, String> errors) {
-        ProblemDetail body = problem(HttpStatus.BAD_REQUEST, "Validation failed", "Request has invalid fields");
+        ProblemDetail body = problem(HttpStatus.BAD_REQUEST, "validation-failed", "Validation failed", "Request has invalid fields");
         body.setProperty("errors", errors);
         return body;
     }
@@ -113,20 +118,27 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @Override
     protected ResponseEntity<Object> handleHttpMessageNotReadable(
             HttpMessageNotReadableException ex, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
-        ProblemDetail body = problem(HttpStatus.BAD_REQUEST, "Unreadable request body", readableCause(ex));
+        ProblemDetail body = problem(HttpStatus.BAD_REQUEST, "unreadable-body", "Unreadable request body", readableCause(ex));
         return handleExceptionInternal(ex, body, headers, status, request);
     }
 
+    // Our own wording: Jackson messages name internal classes and can echo the payload.
     private static String readableCause(HttpMessageNotReadableException ex) {
         Throwable cause = ex.getMostSpecificCause();
-        String message = cause.getMessage() == null ? "" : cause.getMessage();
-        // Jackson messages can echo the payload; keep the first line only.
-        int newline = message.indexOf('\n');
-        return newline > 0 ? message.substring(0, newline) : message;
+        if (cause instanceof PropertyBindingException unknown) {
+            return "Unknown field '" + unknown.getPropertyName() + "'";
+        }
+        if (cause instanceof JacksonException jackson && !jackson.getPath().isEmpty()
+                && jackson.getPath().getLast().getPropertyName() != null) {
+            return "Invalid value for '" + jackson.getPath().getLast().getPropertyName() + "'";
+        }
+        return "Request body is missing or not valid JSON";
     }
 
-    private static ProblemDetail problem(HttpStatus status, String title, String detail) {
+    /** {@code code} becomes the problem type, so clients can tell errors with the same status apart. */
+    private static ProblemDetail problem(HttpStatus status, String code, String title, String detail) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
+        problem.setType(URI.create(PROBLEM_TYPE_PREFIX + code));
         problem.setTitle(title);
         return problem;
     }
