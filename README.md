@@ -237,6 +237,20 @@ src/main/resources
 - A new device defaults to `AVAILABLE` when no state is given.
 - Name and brand are limited to 100 characters and must not be blank.
 - Deleting a device removes it; there is no soft delete.
+- The states `available`, `in-use` and `inactive` from the task are exposed as the
+  enum values `AVAILABLE`, `IN_USE` and `INACTIVE`.
+
+## Known limitations
+
+- **Idempotent replay returns the device as it is now**, not a copy of the first
+  response. If the device was updated in between, the replay shows the new values;
+  if it was deleted, its key is deleted too and a retry creates a new device.
+- **Idempotency keys never expire** and are global, not scoped per client (there are
+  no clients without authentication).
+- **`If-Match` is optional.** A client that sends it is protected from lost updates
+  between its read and its write; a client that does not is only protected inside a
+  single request by `@Version`.
+- **No authentication**: every caller can read, change and delete every device.
 
 ## Not included / future improvements
 
