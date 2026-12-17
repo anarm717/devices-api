@@ -4,6 +4,8 @@ import com.anarmammadov.devices.domain.DeviceInUseException;
 import com.anarmammadov.devices.domain.DeviceNotFoundException;
 import com.anarmammadov.devices.domain.IdempotencyKeyReuseException;
 import com.anarmammadov.devices.domain.VersionMismatchException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -29,6 +31,8 @@ import java.util.TreeMap;
  */
 @RestControllerAdvice
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     @ExceptionHandler(DeviceNotFoundException.class)
     ProblemDetail handleNotFound(DeviceNotFoundException ex) {
@@ -61,6 +65,14 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(InvalidSortException.class)
     ProblemDetail handleBadSort(InvalidSortException ex) {
         return problem(HttpStatus.BAD_REQUEST, "Invalid sort property", ex.getMessage());
+    }
+
+    /** Anything unexpected: logged with its stack trace, answered without internal details. */
+    @ExceptionHandler(Exception.class)
+    ProblemDetail handleUnexpected(Exception ex) {
+        log.error("Unhandled error", ex);
+        return problem(HttpStatus.INTERNAL_SERVER_ERROR, "Internal error",
+                "The request could not be completed. Quote the X-Request-Id header when reporting it.");
     }
 
     /** Adds the failing fields, e.g. {@code "errors": {"name": "must not be blank"}}. */

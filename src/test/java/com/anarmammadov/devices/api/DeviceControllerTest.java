@@ -25,6 +25,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -191,6 +193,17 @@ class DeviceControllerTest {
                     .andExpect(status().isPreconditionFailed());
         }
         verifyNoInteractions(service);
+    }
+
+    @Test
+    void unexpectedErrorReturns500ProblemWithoutInternals() throws Exception {
+        when(service.get(ID)).thenThrow(new IllegalStateException("connection to db-1:5432 refused"));
+
+        mvc.perform(get("/api/v1/devices/{id}", ID))
+                .andExpect(status().isInternalServerError())
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.title").value("Internal error"))
+                .andExpect(jsonPath("$.detail").value(not(containsString("5432"))));
     }
 
     @Test
