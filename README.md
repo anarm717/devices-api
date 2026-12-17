@@ -280,7 +280,8 @@ src/main/resources
 ## Not included / future improvements
 
 - **Authentication and authorization**, e.g. OAuth 2.0 resource server with scopes
-  per operation (read vs. write).
+  per operation (read vs. write). Spring Security would also add the standard security
+  response headers.
 - **Expiry for idempotency keys** (for example 24 hours) with a scheduled cleanup, if
   devices live long and the key table grows.
 - **Cursor (keyset) pagination** for large tables, where offset paging gets slow and
@@ -289,6 +290,21 @@ src/main/resources
 - **Audit trail** of state changes (who changed what and when), e.g. an event table or
   Hibernate Envers.
 - **Soft delete**, if deleted devices must stay traceable.
-- **Rate limiting**, metrics export (Prometheus) and distributed tracing.
+- **Rate limiting** at the gateway or ingress, per client once authentication exists.
+  A limiter inside the service only counts the requests of one instance.
+- **Metrics export** (Prometheus) and **distributed tracing** (OpenTelemetry), which
+  would replace the request id with a trace id.
+- **503 with `Retry-After`** when the database is unreachable, instead of a generic 500,
+  so clients know the error is temporary.
+- **Conditional GET**: answer `If-None-Match` with `304 Not Modified`, using the ETag
+  the API already returns.
+- **State transition rules**, if the business defines them (for example, an inactive
+  device must become available before it can be in use). They would go into
+  `Device.update` next to the in-use rule.
+- **Swagger UI off in production** through a profile, keeping `/v3/api-docs`.
+- **Hypermedia links** (HAL) only if clients need to discover actions from responses;
+  plain JSON is enough for the current use.
+- **Ports-and-adapters layout** once the service has more aggregates or outside
+  integrations. With one entity, the current layers keep the code easy to follow.
 - **Release pipeline:** scan the image for vulnerabilities, sign it and publish it to a
   registry; CI currently only builds it.
