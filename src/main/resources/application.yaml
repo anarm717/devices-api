@@ -50,6 +50,9 @@ logging:
   # Set LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs for JSON lines (compose.yaml does).
 
 springdoc:
+  default-produces-media-type: application/json
+  # Stable key order, so docs/openapi.yaml only changes when the API does.
+  writer-with-order-by-keys: true
   swagger-ui:
     path: /swagger-ui.html
   api-docs:

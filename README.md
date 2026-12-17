@@ -22,7 +22,8 @@ This starts PostgreSQL 18 and the API on <http://localhost:8080>. The app waits 
 the database to be healthy and runs the Flyway migrations on startup.
 
 - Swagger UI: <http://localhost:8080/swagger-ui.html>
-- OpenAPI spec: <http://localhost:8080/v3/api-docs>
+- OpenAPI spec: <http://localhost:8080/v3/api-docs>, also committed as
+  [`docs/openapi.yaml`](docs/openapi.yaml) to read without running the app
 - Health: <http://localhost:8080/actuator/health>
 
 Stop with `docker compose down` (add `-v` to remove the database volume).
@@ -144,6 +145,11 @@ of lines).
 | `DeviceServiceTest`         | Use cases with a mocked repository and a fixed `Clock`          |
 | `DeviceControllerTest`      | `@WebMvcTest`: status codes, validation, problem-detail bodies  |
 | `DeviceApiIntegrationTest`  | Full app on real PostgreSQL: lifecycle, filters, paging, locking |
+| `RequestIdFilterTest`       | Request id taken from the caller or generated                  |
+
+`docs/openapi.yaml` is checked by a test: if the API changes and the file is not
+regenerated, the build fails. Regenerate it with
+`UPDATE_OPENAPI=true ./gradlew test --tests '*committedOpenApiSpec*'`.
 
 ### Continuous integration
 

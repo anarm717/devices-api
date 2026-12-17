@@ -18,6 +18,9 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -156,6 +159,21 @@ class DeviceApiIntegrationTest {
                 .andExpect(jsonPath("$.page.totalPages").value(3));
         mvc.perform(get("/api/v1/devices").param("sort", "doesNotExist"))
                 .andExpect(status().isBadRequest());
+    }
+
+    /** Regenerate with: UPDATE_OPENAPI=true ./gradlew test --tests '*committedOpenApiSpec*' */
+    @Test
+    void committedOpenApiSpecMatchesTheCode() throws Exception {
+        String generated = mvc.perform(get("/v3/api-docs.yaml"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        Path committed = Path.of("docs/openapi.yaml");
+        if ("true".equals(System.getenv("UPDATE_OPENAPI"))) {
+            Files.createDirectories(committed.getParent());
+            Files.writeString(committed, generated);
+        }
+
+        assertThat(committed).hasContent(generated);
     }
 
     @Test

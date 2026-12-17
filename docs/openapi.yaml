@@ -1,0 +1,676 @@
+openapi: 3.1.0
+info:
+  description: |-
+    Manage devices and their lifecycle state.
+
+    Rules: the creation time is set by the server and never changes; name and brand cannot change while a device is IN_USE; an IN_USE device cannot be deleted. Violations return 409 with an RFC 9457 problem detail.
+  title: Devices API
+  version: v1
+servers:
+- url: /
+paths:
+  /api/v1/devices:
+    get:
+      description: "All devices, or filtered by brand (case-insensitive) and/or state.\
+        \ Paged; default sort creationTime,desc."
+      operationId: list
+      parameters:
+      - in: query
+        name: brand
+        required: false
+        schema:
+          type: string
+          maxLength: 100
+          minLength: 0
+      - in: query
+        name: state
+        required: false
+        schema:
+          type: string
+          enum:
+          - AVAILABLE
+          - IN_USE
+          - INACTIVE
+      - description: Zero-based page index (0..N)
+        in: query
+        name: page
+        required: false
+        schema:
+          type: integer
+          default: 0
+          minimum: 0
+      - description: The size of the page to be returned
+        in: query
+        name: size
+        required: false
+        schema:
+          type: integer
+          default: 20
+          minimum: 1
+      - description: "Sorting criteria in the format: property,(asc|desc). Default\
+          \ sort order is ascending. Multiple sort criteria are supported."
+        in: query
+        name: sort
+        required: false
+        schema:
+          type: array
+          default:
+          - "creationTime,DESC"
+          items:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PagedModelDeviceResponse"
+          description: A page of devices
+          headers:
+            X-Request-Id:
+              description: "Request id, the caller's or a generated one; also in the\
+                \ logs"
+              schema:
+                type: string
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Invalid request
+          headers:
+            X-Request-Id:
+              description: "Request id, the caller's or a generated one; also in the\
+                \ logs"
+              schema:
+                type: string
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unexpected error
+          headers:
+            X-Request-Id:
+              description: "Request id, the caller's or a generated one; also in the\
+                \ logs"
+              schema:
+                type: string
+      summary: Fetch devices
+      tags:
+      - Devices
+    post:
+      description: "creationTime is set by the server; state defaults to AVAILABLE.\
+        \ With an Idempotency-Key header, retrying the same request returns the device\
+        \ created the first time instead of a duplicate."
+      operationId: create
+      parameters:
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          type: string
+          pattern: "[\\x21-\\x7E]{1,255}"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateDeviceRequest"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceResponse"
+          description: Created (or replayed); Location header points to the device
+          headers:
+            ETag:
+              description: "Current version, for If-Match"
+              style: simple
+            Idempotent-Replayed:
+              description: true when an earlier result was returned
+              style: simple
+            Location:
+              description: URL of the device
+              style: simple
+            X-Request-Id:
+              description: "Request id, the caller's or a generated one; also in the\
+                \ logs"
+              schema:
+                type: string
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Invalid body or Idempotency-Key
+          headers:
+            X-Request-Id:
+              description: "Request id, the caller's or a generated one; also in the\
+                \ logs"
+              schema:
+                type: string
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Idempotency-Key reused with a different body
+          headers:
+            X-Request-Id:
+              description: "Request id, the caller's or a generated one; also in the\
+                \ logs"
+              schema:
+                type: string
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unexpected error
+          headers:
+            X-Request-Id:
+              description: "Request id, the caller's or a generated one; also in the\
+                \ logs"
+              schema:
+                type: string
+      summary: Create a device
+      tags:
+      - Devices
+  /api/v1/devices/{id}:
+    delete:
+      description: IN_USE devices cannot be deleted.
+      operationId: delete
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: header
+        name: If-Match
+        required: false
+        schema:
+          type: string
+      responses:
+        "204":
+          description: Deleted
+          headers:
+            X-Request-Id:
+              description: "Request id, the caller's or a generated one; also in the\
+                \ logs"
+              schema:
+                type: string
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Invalid request
+          headers:
+            X-Request-Id:
+              description: "Request id, the caller's or a generated one; also in the\
+                \ logs"
+              schema:
+                type: string
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: No device with this id
+          headers:
+            X-Request-Id:
+              description: "Request id, the caller's or a generated one; also in the\
+                \ logs"
+              schema:
+                type: string
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Device in use
+          headers:
+            X-Request-Id:
+              description: "Request id, the caller's or a generated one; also in the\
+                \ logs"
+              schema:
+                type: string
+        "412":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: If-Match does not match the current version
+          headers:
+            X-Request-Id:
+              description: "Request id, the caller's or a generated one; also in the\
+                \ logs"
+              schema:
+                type: string
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unexpected error
+          headers:
+            X-Request-Id:
+              description: "Request id, the caller's or a generated one; also in the\
+                \ logs"
+              schema:
+                type: string
+      summary: Delete a device
+      tags:
+      - Devices
+    get:
+      description: The ETag header carries the version for If-Match.
+      operationId: get
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceResponse"
+          description: Found
+          headers:
+            ETag:
+              description: "Current version, for If-Match"
+              style: simple
+            X-Request-Id:
+              description: "Request id, the caller's or a generated one; also in the\
+                \ logs"
+              schema:
+                type: string
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Invalid request
+          headers:
+            X-Request-Id:
+              description: "Request id, the caller's or a generated one; also in the\
+                \ logs"
+              schema:
+                type: string
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: No device with this id
+          headers:
+            X-Request-Id:
+              description: "Request id, the caller's or a generated one; also in the\
+                \ logs"
+              schema:
+                type: string
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unexpected error
+          headers:
+            X-Request-Id:
+              description: "Request id, the caller's or a generated one; also in the\
+                \ logs"
+              schema:
+                type: string
+      summary: Fetch a single device
+      tags:
+      - Devices
+    patch:
+      description: Omitted fields are unchanged. Name and brand cannot change while
+        the device is IN_USE.
+      operationId: patch
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: header
+        name: If-Match
+        required: false
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchDeviceRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceResponse"
+          description: Updated
+          headers:
+            ETag:
+              description: "New version, for If-Match"
+              style: simple
+            X-Request-Id:
+              description: "Request id, the caller's or a generated one; also in the\
+                \ logs"
+              schema:
+                type: string
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Invalid request
+          headers:
+            X-Request-Id:
+              description: "Request id, the caller's or a generated one; also in the\
+                \ logs"
+              schema:
+                type: string
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: No device with this id
+          headers:
+            X-Request-Id:
+              description: "Request id, the caller's or a generated one; also in the\
+                \ logs"
+              schema:
+                type: string
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: "Device in use, or changed concurrently"
+          headers:
+            X-Request-Id:
+              description: "Request id, the caller's or a generated one; also in the\
+                \ logs"
+              schema:
+                type: string
+        "412":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: If-Match does not match the current version
+          headers:
+            X-Request-Id:
+              description: "Request id, the caller's or a generated one; also in the\
+                \ logs"
+              schema:
+                type: string
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unexpected error
+          headers:
+            X-Request-Id:
+              description: "Request id, the caller's or a generated one; also in the\
+                \ logs"
+              schema:
+                type: string
+      summary: Partially update a device
+      tags:
+      - Devices
+    put:
+      description: Name and brand cannot change while the device is IN_USE.
+      operationId: replace
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: header
+        name: If-Match
+        required: false
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateDeviceRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceResponse"
+          description: Updated
+          headers:
+            ETag:
+              description: "New version, for If-Match"
+              style: simple
+            X-Request-Id:
+              description: "Request id, the caller's or a generated one; also in the\
+                \ logs"
+              schema:
+                type: string
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Invalid request
+          headers:
+            X-Request-Id:
+              description: "Request id, the caller's or a generated one; also in the\
+                \ logs"
+              schema:
+                type: string
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: No device with this id
+          headers:
+            X-Request-Id:
+              description: "Request id, the caller's or a generated one; also in the\
+                \ logs"
+              schema:
+                type: string
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: "Device in use, or changed concurrently"
+          headers:
+            X-Request-Id:
+              description: "Request id, the caller's or a generated one; also in the\
+                \ logs"
+              schema:
+                type: string
+        "412":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: If-Match does not match the current version
+          headers:
+            X-Request-Id:
+              description: "Request id, the caller's or a generated one; also in the\
+                \ logs"
+              schema:
+                type: string
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unexpected error
+          headers:
+            X-Request-Id:
+              description: "Request id, the caller's or a generated one; also in the\
+                \ logs"
+              schema:
+                type: string
+      summary: Fully update a device
+      tags:
+      - Devices
+components:
+  schemas:
+    CreateDeviceRequest:
+      type: object
+      properties:
+        brand:
+          type: string
+          example: Google
+          maxLength: 100
+          minLength: 0
+          pattern: "[^\\p{Cntrl}]*"
+        name:
+          type: string
+          example: Pixel 9
+          maxLength: 100
+          minLength: 0
+          pattern: "[^\\p{Cntrl}]*"
+        state:
+          type: string
+          description: Defaults to AVAILABLE when omitted
+          enum:
+          - AVAILABLE
+          - IN_USE
+          - INACTIVE
+      required:
+      - brand
+      - name
+    DeviceResponse:
+      type: object
+      properties:
+        brand:
+          type: string
+        creationTime:
+          type: string
+          format: date-time
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        state:
+          type: string
+          enum:
+          - AVAILABLE
+          - IN_USE
+          - INACTIVE
+    PageMetadata:
+      type: object
+      properties:
+        number:
+          type: integer
+          format: int64
+        size:
+          type: integer
+          format: int64
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int64
+      required:
+      - number
+      - size
+      - totalElements
+      - totalPages
+    PagedModelDeviceResponse:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/DeviceResponse"
+        page:
+          $ref: "#/components/schemas/PageMetadata"
+      required:
+      - content
+      - page
+    PatchDeviceRequest:
+      type: object
+      properties:
+        brand:
+          type: string
+          maxLength: 100
+          minLength: 0
+        name:
+          type: string
+          maxLength: 100
+          minLength: 0
+        state:
+          type: string
+          enum:
+          - AVAILABLE
+          - IN_USE
+          - INACTIVE
+    Problem:
+      type: object
+      description: RFC 9457 problem detail
+      properties:
+        detail:
+          type: string
+        errors:
+          type: object
+          additionalProperties:
+            type: string
+          description: Invalid fields and their messages (validation errors only)
+        instance:
+          type: string
+        status:
+          type: integer
+          format: int32
+          example: 409
+        title:
+          type: string
+          example: Device in use
+        type:
+          type: string
+          example: about:blank
+    UpdateDeviceRequest:
+      type: object
+      properties:
+        brand:
+          type: string
+          example: Google
+          maxLength: 100
+          minLength: 0
+          pattern: "[^\\p{Cntrl}]*"
+        name:
+          type: string
+          example: Pixel 9
+          maxLength: 100
+          minLength: 0
+          pattern: "[^\\p{Cntrl}]*"
+        state:
+          type: string
+          enum:
+          - AVAILABLE
+          - IN_USE
+          - INACTIVE
+      required:
+      - brand
+      - name
+      - state

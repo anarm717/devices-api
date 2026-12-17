@@ -9,11 +9,13 @@ import com.anarmammadov.devices.domain.DeviceState;
 import com.anarmammadov.devices.service.CreateResult;
 import com.anarmammadov.devices.service.DeviceService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
@@ -57,7 +59,10 @@ public class DeviceController {
             creationTime is set by the server; state defaults to AVAILABLE. \
             With an Idempotency-Key header, retrying the same request returns the device \
             created the first time instead of a duplicate.""")
-    @ApiResponse(responseCode = "201", description = "Created (or replayed); Location header points to the device")
+    @ApiResponse(responseCode = "201", description = "Created (or replayed); Location header points to the device",
+            headers = {@Header(name = "Location", description = "URL of the device"),
+                    @Header(name = "ETag", description = "Current version, for If-Match"),
+                    @Header(name = IDEMPOTENT_REPLAYED, description = "true when an earlier result was returned")})
     @ApiResponse(responseCode = "400", description = "Invalid body or Idempotency-Key")
     @ApiResponse(responseCode = "422", description = "Idempotency-Key reused with a different body")
     @PostMapping
@@ -80,7 +85,8 @@ public class DeviceController {
     }
 
     @Operation(summary = "Fetch a single device", description = "The ETag header carries the version for If-Match.")
-    @ApiResponse(responseCode = "200", description = "Found")
+    @ApiResponse(responseCode = "200", description = "Found",
+            headers = @Header(name = "ETag", description = "Current version, for If-Match"))
     @ApiResponse(responseCode = "404", description = "No device with this id")
     @GetMapping("/{id}")
     public ResponseEntity<DeviceResponse> get(@PathVariable UUID id) {
@@ -95,7 +101,7 @@ public class DeviceController {
     public PagedModel<DeviceResponse> list(
             @RequestParam(required = false) @Size(max = 100) String brand,
             @RequestParam(required = false) DeviceState state,
-            @PageableDefault(size = 20, sort = "creationTime", direction = Sort.Direction.DESC)
+            @ParameterObject @PageableDefault(size = 20, sort = "creationTime", direction = Sort.Direction.DESC)
             Pageable pageable) {
         pageable.getSort().forEach(order -> {
             if (!SORTABLE.contains(order.getProperty())) {
@@ -106,7 +112,8 @@ public class DeviceController {
     }
 
     @Operation(summary = "Fully update a device", description = "Name and brand cannot change while the device is IN_USE.")
-    @ApiResponse(responseCode = "200", description = "Updated")
+    @ApiResponse(responseCode = "200", description = "Updated",
+            headers = @Header(name = "ETag", description = "New version, for If-Match"))
     @ApiResponse(responseCode = "404", description = "No device with this id")
     @ApiResponse(responseCode = "409", description = "Device in use, or changed concurrently")
     @ApiResponse(responseCode = "412", description = "If-Match does not match the current version")
@@ -120,7 +127,8 @@ public class DeviceController {
     }
 
     @Operation(summary = "Partially update a device", description = "Omitted fields are unchanged. Name and brand cannot change while the device is IN_USE.")
-    @ApiResponse(responseCode = "200", description = "Updated")
+    @ApiResponse(responseCode = "200", description = "Updated",
+            headers = @Header(name = "ETag", description = "New version, for If-Match"))
     @ApiResponse(responseCode = "404", description = "No device with this id")
     @ApiResponse(responseCode = "409", description = "Device in use, or changed concurrently")
     @ApiResponse(responseCode = "412", description = "If-Match does not match the current version")
