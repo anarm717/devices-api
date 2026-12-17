@@ -9,6 +9,8 @@ import com.anarmammadov.devices.persistence.DeviceRepository;
 import com.anarmammadov.devices.persistence.DeviceSpecifications;
 import com.anarmammadov.devices.persistence.IdempotencyKey;
 import com.anarmammadov.devices.persistence.IdempotencyKeyRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -37,6 +39,8 @@ import java.util.UUID;
 @Transactional(readOnly = true)
 public class DeviceService {
 
+    private static final Logger log = LoggerFactory.getLogger(DeviceService.class);
+
     private final DeviceRepository repository;
     private final IdempotencyKeyRepository idempotencyKeys;
     private final Clock clock;
@@ -56,14 +60,24 @@ public class DeviceService {
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public CreateResult create(String name, String brand, DeviceState state, String idempotencyKey) {
-        DeviceState initialState = state != null ? state : DeviceState.AVAILABLE;
-        if (idempotencyKey == null) {
-            return transaction.execute(tx -> new CreateResult(insert(name, brand, initialState, null, null), false));
+        CreateResult result = createOrReplay(name, brand, state != null ? state : DeviceState.AVAILABLE, idempotencyKey);
+        Device device = result.device();
+        if (result.replayed()) {
+            log.info("Replayed create of device {} for a repeated idempotency key", device.getId());
+        } else {
+            log.info("Created device {} in state {}", device.getId(), device.getState());
         }
-        String requestHash = hash(name, brand, initialState);
+        return result;
+    }
+
+    private CreateResult createOrReplay(String name, String brand, DeviceState state, String idempotencyKey) {
+        if (idempotencyKey == null) {
+            return transaction.execute(tx -> new CreateResult(insert(name, brand, state, null, null), false));
+        }
+        String requestHash = hash(name, brand, state);
         try {
             return transaction.execute(tx -> replay(idempotencyKey, requestHash).orElseGet(() ->
-                    new CreateResult(insert(name, brand, initialState, idempotencyKey, requestHash), false)));
+                    new CreateResult(insert(name, brand, state, idempotencyKey, requestHash), false)));
         } catch (DataIntegrityViolationException e) {
             // A concurrent request with the same key committed first: answer with its device.
             return transaction.execute(tx -> replay(idempotencyKey, requestHash)).orElseThrow(() -> e);
@@ -124,7 +138,9 @@ public class DeviceService {
         Device device = getExpected(id, expectedVersion);
         device.update(name, brand, state);
         // Flush now so a version conflict fails here, before the response is built.
-        return repository.saveAndFlush(device);
+        Device saved = repository.saveAndFlush(device);
+        log.info("Updated device {} to version {}, state {}", id, saved.getVersion(), saved.getState());
+        return saved;
     }
 
     @Transactional
@@ -132,6 +148,7 @@ public class DeviceService {
         Device device = getExpected(id, expectedVersion);
         device.ensureDeletable();
         repository.delete(device);
+        log.info("Deleted device {}", id);
     }
 
     private Device getExpected(UUID id, Long expectedVersion) {

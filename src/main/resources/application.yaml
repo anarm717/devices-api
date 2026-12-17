@@ -43,6 +43,12 @@ management:
       probes:
         enabled: true
 
+logging:
+  pattern:
+    # Adds the request id to each line of the default console format.
+    correlation: "[%X{requestId:-}] "
+  # Set LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs for JSON lines (compose.yaml does).
+
 springdoc:
   swagger-ui:
     path: /swagger-ui.html

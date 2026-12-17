@@ -153,6 +153,22 @@ container image. Actions are pinned to commit SHAs, the token is read-only, and 
 Gradle wrapper checksum is verified. Dependabot opens weekly PRs for the pinned
 actions, Gradle dependencies and Docker base images.
 
+## Logging
+
+SLF4J with Logback (Spring Boot's default), written to stdout for the container runtime
+to collect. Every write logs one INFO line with the device id. Rejected requests (4xx)
+are not logged; unexpected errors are logged with their stack trace.
+
+Each request carries a request id: the caller's `X-Request-Id` if it is safe to log,
+otherwise a new UUID. It is returned in the response header and added to every log
+line of that request. Locally logs are plain text; `compose.yaml` switches them to JSON
+(Elastic Common Schema) with `LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs`:
+
+```json
+{"@timestamp":"...","log":{"level":"INFO","logger":"...DeviceService"},
+ "message":"Created device 487d3984-... in state AVAILABLE","requestId":"demo-42"}
+```
+
 ## Design decisions
 
 **Rules live in the entity.** `Device.update()` and `Device.ensureDeletable()` enforce
@@ -222,7 +238,7 @@ memory limit, and a readiness healthcheck in Compose.
 
 ```
 src/main/java/com/anarmammadov/devices
-├── api            REST controller, exception handler, request/response DTOs
+├── api            REST controller, exception handler, request id filter, DTOs
 ├── config         Clock and OpenAPI beans
 ├── domain         Device entity, DeviceState, domain exceptions
 ├── persistence    Repository and filter specifications

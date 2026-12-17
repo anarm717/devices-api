@@ -25,6 +25,8 @@ services:
       DB_URL: jdbc:postgresql://db:5432/devices
       DB_USERNAME: ${DB_USERNAME:-devices}
       DB_PASSWORD: ${DB_PASSWORD:-devices}
+      # JSON log lines (Elastic Common Schema) for a log collector.
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
     ports:
       - "${APP_PORT:-8080}:8080"
     healthcheck:
