@@ -159,6 +159,46 @@ class DeviceApiIntegrationTest {
     }
 
     @Test
+    void storesTrimmedNameAndBrandSoTheBrandFilterFindsThem() throws Exception {
+        mvc.perform(post("/api/v1/devices").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "  Pixel 9 ", "brand": " Google "}"""))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.name").value("Pixel 9"))
+                .andExpect(jsonPath("$.brand").value("Google"));
+
+        mvc.perform(get("/api/v1/devices").param("brand", "google"))
+                .andExpect(jsonPath("$.page.totalElements").value(1));
+    }
+
+    @Test
+    void rejectsControlCharactersInNameAndBrand() throws Exception {
+        mvc.perform(post("/api/v1/devices").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Pixel\\n9", "brand": "Google"}"""))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.name").value("must not contain control characters"));
+
+        String id = create("Pixel 9", "Google", DeviceState.AVAILABLE);
+        mvc.perform(patch("/api/v1/devices/{id}", id).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"brand": "Goo\\tgle"}"""))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.brand").value("must not contain control characters"));
+    }
+
+    @Test
+    void rejectsUnsupportedSortPropertiesAndTooLongBrandFilter() throws Exception {
+        mvc.perform(get("/api/v1/devices").param("sort", "version"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/devices").param("sort", "brand,desc"))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/devices").param("brand", "x".repeat(101)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.brand").exists());
+    }
+
+    @Test
     void pagesNeitherRepeatNorSkipDevicesWhenSortValuesAreEqual() throws Exception {
         DeviceState[] states = DeviceState.values();
         for (int i = 0; i < 40; i++) {

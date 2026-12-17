@@ -5,7 +5,6 @@ import com.anarmammadov.devices.domain.DeviceNotFoundException;
 import com.anarmammadov.devices.domain.IdempotencyKeyReuseException;
 import com.anarmammadov.devices.domain.VersionMismatchException;
 import org.springframework.dao.OptimisticLockingFailureException;
-import org.springframework.data.core.PropertyReferenceException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -58,9 +57,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return problem(HttpStatus.UNPROCESSABLE_CONTENT, "Idempotency key reused", ex.getMessage());
     }
 
-    /** Unknown sort property, e.g. {@code ?sort=foo}. */
-    @ExceptionHandler(PropertyReferenceException.class)
-    ProblemDetail handleBadSort(PropertyReferenceException ex) {
+    /** Sort property outside the allowed list, e.g. {@code ?sort=version}. */
+    @ExceptionHandler(InvalidSortException.class)
+    ProblemDetail handleBadSort(InvalidSortException ex) {
         return problem(HttpStatus.BAD_REQUEST, "Invalid sort property", ex.getMessage());
     }
 

@@ -26,6 +26,14 @@ class DeviceTest {
         assertThatIllegalArgumentException().isThrownBy(() -> new Device("Pixel", "", DeviceState.AVAILABLE, CREATED));
     }
 
+    @Test
+    void storesNameAndBrandWithoutSurroundingWhitespace() {
+        Device device = new Device("  Pixel 9 ", " Google ", DeviceState.AVAILABLE, CREATED);
+
+        assertThat(device.getName()).isEqualTo("Pixel 9");
+        assertThat(device.getBrand()).isEqualTo("Google");
+    }
+
     @Nested
     class Update {
 
@@ -95,6 +103,16 @@ class DeviceTest {
             device.update("Pixel 9", "Google", DeviceState.AVAILABLE);
 
             assertThat(device.getState()).isEqualTo(DeviceState.AVAILABLE);
+        }
+
+        @Test
+        void surroundingWhitespaceIsNotARenameWhileInUse() {
+            Device device = device(DeviceState.IN_USE);
+
+            device.update(" Pixel 9 ", "Google ", DeviceState.INACTIVE);
+
+            assertThat(device.getName()).isEqualTo("Pixel 9");
+            assertThat(device.getState()).isEqualTo(DeviceState.INACTIVE);
         }
 
         @Test

@@ -58,19 +58,15 @@ public class Device {
      * the state before this change; resending the current name or brand is not a change.
      */
     public void update(String newName, String newBrand, DeviceState newState) {
-        boolean nameChanges = newName != null && !newName.equals(name);
-        boolean brandChanges = newBrand != null && !newBrand.equals(brand);
+        String nextName = newName != null ? requireText(newName, "name") : name;
+        String nextBrand = newBrand != null ? requireText(newBrand, "brand") : brand;
 
-        if (state == DeviceState.IN_USE && (nameChanges || brandChanges)) {
+        if (state == DeviceState.IN_USE && (!nextName.equals(name) || !nextBrand.equals(brand))) {
             throw new DeviceInUseException(
                     "Device " + id + " is in use: name and brand cannot be changed");
         }
-        if (nameChanges) {
-            name = requireText(newName, "name");
-        }
-        if (brandChanges) {
-            brand = requireText(newBrand, "brand");
-        }
+        name = nextName;
+        brand = nextBrand;
         if (newState != null) {
             state = newState;
         }
@@ -82,11 +78,12 @@ public class Device {
         }
     }
 
+    /** Stores text without surrounding whitespace, so filters and comparisons match. */
     private static String requireText(String value, String field) {
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException(field + " must not be blank");
         }
-        return value;
+        return value.strip();
     }
 
     public UUID getId() {

@@ -66,11 +66,11 @@ All endpoints are under `/api/v1/devices`. Errors are returned as
 
 | Parameter | Example          | Notes                                   |
 |-----------|------------------|-----------------------------------------|
-| `brand`   | `brand=google`   | Case-insensitive exact match            |
+| `brand`   | `brand=google`   | Case-insensitive exact match, max 100 characters |
 | `state`   | `state=IN_USE`   | One of `AVAILABLE`, `IN_USE`, `INACTIVE` |
 | `page`    | `page=0`         | Zero-based, default 0                   |
 | `size`    | `size=20`        | Default 20, maximum 100                 |
-| `sort`    | `sort=name,asc`  | Default `creationTime,desc`             |
+| `sort`    | `sort=name,asc`  | `id`, `name`, `brand`, `state` or `creationTime`; default `creationTime,desc` |
 
 Filters combine: `?brand=google&state=AVAILABLE` returns available Google devices.
 
@@ -253,7 +253,11 @@ src/main/resources
 - Brand filtering is an exact, case-insensitive match (`google` finds `Google`, `goo`
   does not).
 - A new device defaults to `AVAILABLE` when no state is given.
-- Name and brand are limited to 100 characters and must not be blank.
+- Name and brand are limited to 100 characters, must not be blank and must not contain
+  control characters such as line breaks. Surrounding whitespace is removed before they
+  are stored, so `" Google "` is saved as `Google` and the brand filter finds it.
+- Name and brand do not have to be unique: two devices can share both.
+- Any state can change to any other state; the task names no transition rules.
 - Deleting a device removes it; there is no soft delete.
 - The states `available`, `in-use` and `inactive` from the task are exposed as the
   enum values `AVAILABLE`, `IN_USE` and `INACTIVE`.

@@ -13,6 +13,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
@@ -33,6 +34,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.net.URI;
+import java.util.Set;
 import java.util.UUID;
 
 @Tag(name = "Devices")
@@ -42,6 +44,8 @@ public class DeviceController {
 
     static final String IDEMPOTENCY_KEY = "Idempotency-Key";
     static final String IDEMPOTENT_REPLAYED = "Idempotent-Replayed";
+    // Fields a client may sort by; internal ones such as version are not part of the API.
+    static final Set<String> SORTABLE = Set.of("id", "name", "brand", "state", "creationTime");
 
     private final DeviceService service;
 
@@ -89,10 +93,15 @@ public class DeviceController {
     @ApiResponse(responseCode = "200", description = "A page of devices")
     @GetMapping
     public PagedModel<DeviceResponse> list(
-            @RequestParam(required = false) String brand,
+            @RequestParam(required = false) @Size(max = 100) String brand,
             @RequestParam(required = false) DeviceState state,
             @PageableDefault(size = 20, sort = "creationTime", direction = Sort.Direction.DESC)
             Pageable pageable) {
+        pageable.getSort().forEach(order -> {
+            if (!SORTABLE.contains(order.getProperty())) {
+                throw new InvalidSortException(order.getProperty(), SORTABLE);
+            }
+        });
         return new PagedModel<>(service.list(brand, state, pageable).map(DeviceResponse::from));
     }
 
