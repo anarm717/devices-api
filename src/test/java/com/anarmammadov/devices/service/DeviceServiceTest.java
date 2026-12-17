@@ -50,7 +50,7 @@ class DeviceServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new DeviceService(repository, idempotencyKeys, Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
+        service = new DeviceService(repository, new IdempotencyRecords(idempotencyKeys), Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
     }
 
     @Test
@@ -66,7 +66,7 @@ class DeviceServiceTest {
     @Test
     void createTruncatesCreationTimeToDatabasePrecision() {
         Instant withNanos = Instant.parse("2026-12-16T12:00:00.123456789Z");
-        service = new DeviceService(repository, idempotencyKeys, Clock.fixed(withNanos, ZoneOffset.UTC), transactionManager);
+        service = new DeviceService(repository, new IdempotencyRecords(idempotencyKeys), Clock.fixed(withNanos, ZoneOffset.UTC), transactionManager);
         when(repository.save(any(Device.class))).thenAnswer(inv -> inv.getArgument(0));
 
         assertThat(service.create("Pixel 9", "Google", null, null).device().getCreationTime())

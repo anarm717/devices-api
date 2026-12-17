@@ -157,6 +157,7 @@ of lines).
 | `DeviceControllerTest`      | `@WebMvcTest`: status codes, validation, problem-detail bodies  |
 | `DeviceApiIntegrationTest`  | Full app on real PostgreSQL: lifecycle, filters, paging, locking |
 | `RequestIdFilterTest`       | Request id taken from the caller or generated                  |
+| `IdempotencyRecordsTest`    | Request fingerprint and key reuse with another body            |
 
 `docs/openapi.yaml` is checked by a test: if the API changes and the file is not
 regenerated, the build fails. Regenerate it with
@@ -259,7 +260,7 @@ src/main/java/com/anarmammadov/devices
 ├── config         Clock and OpenAPI beans
 ├── domain         Device entity, DeviceState, domain exceptions
 ├── persistence    Repository and filter specifications
-└── service        Use cases and transactions
+└── service        Use cases and transactions, idempotency records, request errors
 src/main/resources
 ├── application.yaml
 └── db/migration   Flyway scripts
