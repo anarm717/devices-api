@@ -2,8 +2,8 @@ package com.anarmammadov.devices.api;
 
 import com.anarmammadov.devices.domain.DeviceInUseException;
 import com.anarmammadov.devices.domain.DeviceNotFoundException;
-import com.anarmammadov.devices.domain.IdempotencyKeyReuseException;
-import com.anarmammadov.devices.domain.VersionMismatchException;
+import com.anarmammadov.devices.service.IdempotencyKeyReuseException;
+import com.anarmammadov.devices.service.VersionMismatchException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.OptimisticLockingFailureException;

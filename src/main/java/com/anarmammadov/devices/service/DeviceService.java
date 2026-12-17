@@ -3,8 +3,6 @@ package com.anarmammadov.devices.service;
 import com.anarmammadov.devices.domain.Device;
 import com.anarmammadov.devices.domain.DeviceNotFoundException;
 import com.anarmammadov.devices.domain.DeviceState;
-import com.anarmammadov.devices.domain.IdempotencyKeyReuseException;
-import com.anarmammadov.devices.domain.VersionMismatchException;
 import com.anarmammadov.devices.persistence.DeviceRepository;
 import com.anarmammadov.devices.persistence.DeviceSpecifications;
 import com.anarmammadov.devices.persistence.IdempotencyKey;

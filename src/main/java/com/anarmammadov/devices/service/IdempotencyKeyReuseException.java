@@ -1,4 +1,4 @@
-package com.anarmammadov.devices.domain;
+package com.anarmammadov.devices.service;
 
 public class IdempotencyKeyReuseException extends RuntimeException {
 

@@ -1,7 +1,7 @@
 package com.anarmammadov.devices.api;
 
 import com.anarmammadov.devices.domain.Device;
-import com.anarmammadov.devices.domain.VersionMismatchException;
+import com.anarmammadov.devices.service.VersionMismatchException;
 
 import java.util.UUID;
 
